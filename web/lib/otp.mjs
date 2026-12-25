@@ -1,6 +1,7 @@
 // Talks to the routing engine and turns its answers into simple trips.
 import { setTimes } from '../public/trip.js';
 import { decodeLine } from '../public/geo.js';
+import { LONGEST_WALK } from './walks.mjs';
 
 const SINGLE_REACH = 30; // minutes of riding to or from the stop when there is no transfer
 const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
@@ -11,6 +12,7 @@ BIKES.lime = BIKES.ebike;
 // A Lime is picked up on the street and left before boarding. The engine keeps to Lime's no-riding and no-parking areas.
 // Scooters come in as bikes named “scooter”, see engine/start.sh.
 const LIME = 'bike_rental';
+const LIME_REACH = 20; // minutes to or from a stop, by the engine's clock. It overstates hills, so this is about 15 on a hilly ride.
 // The engine slows an e-bike on hills almost like a bike with no motor: measured on 48 rides, about 3 minutes for each 100 ft.
 // A 450 watt rider and motor would lose about half a minute, so 2 come off. No ride averages over 12 mph.
 const MOTOR = { minPer100Ft: 2, mph: 12 };
@@ -20,7 +22,7 @@ const TRANSIT = { train: ['rail', 'tram', 'metro'], bus: ['bus'], boat: ['water'
 const STOPS = 'intermediateEstimatedCalls{expectedArrivalTime quay{name latitude longitude}}';
 const LEG = `id mode duration distance realtime expectedStartTime expectedEndTime
   line{id publicCode transportMode} fromEstimatedCall{destinationDisplay{frontText}}
-  interchangeFrom{staySeated} rentedBike fromPlace{name quay{id}} toPlace{name} ${STOPS} pointsOnLink{points} elevationProfile{distance elevation}
+  interchangeFrom{staySeated} rentedBike fromPlace{name quay{id latitude longitude}} toPlace{name quay{id latitude longitude}} ${STOPS} pointsOnLink{points} elevationProfile{distance elevation}
   steps{streetName relativeDirection distance bogusName latitude longitude}`;
 
 const point = (p) => (p.stop ? `{place:${JSON.stringify(p.stop)}}` : `{coordinates:{latitude:${p.lat},longitude:${p.lon}}}`);
@@ -65,14 +67,14 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     const limits = [transfers + 1, 3, 2].filter((n, i) => i === 0 || n < transfers + 1);
     const search = (name, rides, reach, start = 'bicycle', end = start) => `${name}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
       arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},${rides === Infinity ? '' : `maximumTransfers:${rides},`}boardSlackDefault:120,transferSlack:0,itineraryFilters:{debug:listAll},
-      ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:${start},duration:"PT${reach}M"}],
+      ${BIKES[bike]},maxAccessEgressDurationForMode:[${[...new Set([start, end])].map((mode) => `{streetMode:${mode},duration:"PT${mode === 'foot' ? LONGEST_WALK : mode === LIME ? Math.max(reach, LIME_REACH) : reach}M"}`)}],
       modes:{accessMode:${start},egressMode:${end},transportModes:[${modes}]})
       {routingErrors{code} tripPatterns{systemNotices{tag} legs{${LEG}}}}`;
     // Of trips on the same bus, the engine keeps only the one that is easiest by its own count, so getting off a stop earlier would never show. It lists all, and we choose.
     // boardSlack leaves 2 minutes at every boarding. The engine would add 2 more at each change, so transferSlack is off.
     // The engine adds a second bus sooner than a longer ride, so also ask for one-ride trips with more riding at each end.
-    // With a Lime, the far end is either a walk or another Lime. These are the slowest searches, and one limit in between never changed the answer.
-    const searches = bike === 'lime' ? limits.filter((_, i) => i === 0 || i === limits.length - 1).flatMap((n, i) => [search(`lime${i}`, n, rideMin, LIME), search(`lime_walk${i}`, n, rideMin, LIME, 'foot')])
+    // With a Lime, each end is either a walk or a Lime. Asking for a walk first and a Lime at the end once gave the same trips as twice. These are the slowest searches, and one limit in between never changed the answer.
+    const searches = bike === 'lime' ? limits.filter((_, i) => i === 0 || i === limits.length - 1).flatMap((n, i) => [search(`lime${i}`, n, rideMin, LIME), search(`lime_walk${i}`, n, rideMin, LIME, 'foot'), search(`walk${i}`, n, rideMin, 'foot'), ...(i ? [] : [search('walk_lime', n, rideMin, 'foot', LIME)])])
       : [...limits.map((n, i) => search(`trip${i}`, n, rideMin)), search('single', 1, SINGLE_REACH)];
     const found = Object.assign({}, ...await Promise.all(searches.map((s) => ask(`{${s}}`))));
     const options = Object.values(found).flatMap((t) => t.tripPatterns).filter((p) => (p.systemNotices ?? []).every((n) => n.tag.startsWith('similar-legs'))).map((p) => toOption(p, (l) => isLive(l, feeds, now), bike))
@@ -84,7 +86,7 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
       ${BIKES[bike]},modes:{directMode:${mode}}){routingErrors{code} tripPatterns{legs{${LEG}}}}`;
     const found = Object.values(await ask(`{${search(bike === 'lime' ? LIME : 'bicycle')}}`));
     const ways = found.flatMap((t) => t.tripPatterns.slice(0, 1)).map((p) => toOption(p, () => false, bike))
-      .filter((o) => bike !== 'lime' || (o.legs.some((l) => l.lime) && onFoot(o) <= LIME_WALK)).sort((a, b) => a.minutes - b.minutes);
+      .filter((o) => bike !== 'lime' || (o.legs.some((l) => l.lime) && onFoot(o) <= LONGEST_WALK)).sort((a, b) => a.minutes - b.minutes);
     return { option: ways[0] ?? null, errors: found[0].routingErrors.map((e) => e.code) };
   }
   // Every stop on this bus or train's whole run, with its times. on and off say where in the list the rider gets on and off.
@@ -98,12 +100,16 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     }));
     return { calls, on: name.on, off: name.off };
   }
+  async function walk({ from, to, at }) {
+    const { trip } = await ask(`{trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",modes:{directMode:foot}){tripPatterns{legs{${LEG}}}}}`);
+    return trip.tripPatterns[0]?.legs.map((l) => toLeg(l, () => false)) ?? null;
+  }
   // The same bus or train between other stops.
   async function hop(leg, { on, off }, feeds, now) {
     const name = readLegId(leg.id);
     const id = writeLegId({ ...name, ...(on && { on: on.at, onId: on.id }), ...(off && { off: off.at, offId: off.id }) });
     const l = (await ask(`{leg(id:${JSON.stringify(id)}){${LEG}}}`)).leg;
-    return l && toLeg(l, (x) => isLive(x, feeds, now));
+    return l && { ...toLeg(l, (x) => isLive(x, feeds, now)), stay: leg.stay }; // asked for on its own, it doesn't say that the rider stayed on
   }
   // How to cover one end of a trip: by bike or, with a Lime, on one or on foot. One end can be a stop.
   async function ways({ from, to, at, bike }) {
@@ -122,12 +128,12 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
       }];
     }));
   }
-  return { trips, ride, refresh, run, hop, ways, sumUp };
+  return { trips, ride, refresh, run, hop, ways, walk, sumUp };
 }
 
 // The stops passed between getting on and getting off.
 const toStops = (l) => (l.intermediateEstimatedCalls ?? []).map((c) => ({ name: c.quay.name, at: Date.parse(c.expectedArrivalTime), spot: [c.quay.latitude, c.quay.longitude] }));
-const LIME_WALK = 20; // most minutes on foot, to the Lime and from where it can be parked
+const spot = (q) => q && { stop: q.id, lat: q.latitude, lon: q.longitude };
 const onFoot = (o) => o.legs.reduce((n, l) => n + (l.kind === 'walk' ? l.minutes : 0), 0);
 // King County Metro prints this number on its bus stop signs. Other agencies' ids mean nothing to a rider.
 export const stopNumber = (id) => /^kcm:(\d+)$/.exec(id ?? '')?.[1] ?? '';
@@ -160,7 +166,7 @@ function toLeg(l, isLive, bike = 'bike') {
       stay: l.interchangeFrom?.staySeated || undefined, // the same bus, going on under a new number
       kind: 'transit', id: l.id, service: serviceName(l.line), line: l.line.publicCode ?? '',
       toward: l.fromEstimatedCall?.destinationDisplay?.frontText ?? '',
-      from: l.fromPlace.name, to: l.toPlace.name, stopId: stopNumber(l.fromPlace.quay?.id), stops: toStops(l),
+      from: l.fromPlace.name, to: l.toPlace.name, stopId: stopNumber(l.fromPlace.quay?.id), stops: toStops(l), ends: { on: spot(l.fromPlace.quay), off: spot(l.toPlace?.quay) },
       departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime), minutes, live: isLive(l), points,
     };
   }

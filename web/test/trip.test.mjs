@@ -133,6 +133,12 @@ test('later trains from the same station become “next”, not other options', 
   assert.equal(r.others.length, 0);
 });
 
+test('a long walk to a bus that arrives barely sooner doesn’t hide the easy one', () => {
+  const [far, near] = [option({ wait: 16, onBoard: 2, stop: 'F', rail: false }), option({ wait: 9, onBoard: 2, idle: 8, stop: 'N', rail: false })];
+  const r = choose([far, near], option({ ride: 30 }), false, LIME);
+  assert.equal(r.best, near);
+});
+
 test('at most two other options, and riding is never one of them', () => {
   const ride = option({ ride: 90, climb: 900 });
   const r = choose([
@@ -300,17 +306,27 @@ test('a bus that halves the time on a Lime is offered, even on a short hop', () 
   assert.equal(choose([less()], whole, false, EBIKE).others.length, 0, 'your own e-bike costs nothing to ride');
 });
 
-test('a Lime for less than a quarter mile isn’t offered, a short last leg is', async () => {
-  const walk = (minutes) => ({ kind: 'walk', minutes }), lime = (minutes) => ({ ...bike(minutes), miles: minutes / 5, lime: 'bike' });
-  const trip = (last) => setTimes({ legs: [walk(2), train(5, 9, { service: 'Bus' }), walk(1), lime(last)], rideMin: last, onBoardMin: 4, waitMin: 5, climbFt: 0, transfers: 0, rail: false, minutes: 10 + last });
-  const ends = { from: { lat: 47.66, lon: -122.3 }, to: { lat: 47.65, lon: -122.31 } };
-  const ask = (last) => plan({ ...ends, when: { mode: 'now' }, bike: 'lime' }, {
-    otp: { run: async () => ({ calls: [] }), trips: async () => ({ options: [trip(last)], errors: [] }), ride: async () => ({ option: { legs: [walk(2), lime(7)], rideMin: 7, onBoardMin: 0, waitMin: 2, climbFt: 0, transfers: 0, minutes: 9 } }) },
+// A walk to the bus, the bus, then a last stretch by Lime or on foot. The Lime all the way takes 12 minutes.
+const lastStretch = (limeMin, walkMin) => {
+  const walk = (minutes) => ({ kind: 'walk', minutes }), lime = (minutes) => ({ ...bike(minutes), miles: minutes / 5, climbFt: 0, lime: 'bike' });
+  const sumUp = (legs) => {
+    const on = (kind) => legs.filter((l) => l.kind === kind).reduce((n, l) => n + l.minutes, 0);
+    const o = setTimes({ legs, rideMin: on('bike'), onBoardMin: 4, climbFt: 0, transfers: 0, rail: false, minutes: on('bike') + on('walk') });
+    return { ...o, waitMin: o.minutes - o.rideMin - 4 };
+  };
+  const ends = { on: { stop: 's1', lat: 47.661, lon: -122.3 }, off: { stop: 's2', lat: 47.652, lon: -122.31 } };
+  const trip = sumUp([walk(2), { ...train(5, 9, { service: 'Bus' }), ends }, walk(1), lime(limeMin)]);
+  const all = { legs: [walk(1), lime(11)], rideMin: 11, onBoardMin: 0, waitMin: 1, climbFt: 0, transfers: 0, minutes: 12 };
+  return plan({ from: { lat: 47.66, lon: -122.3 }, to: { lat: 47.65, lon: -122.31 }, when: { mode: 'now' }, bike: 'lime' }, {
+    otp: { sumUp, run: async () => ({ calls: [] }), walk: async ({ from }) => [walk(from.stop ? walkMin : 30)], trips: async () => ({ options: [trip], errors: [] }), ride: async () => ({ option: all }) },
     feedTimes: async () => ({}), streets: { toStreet: (p) => p, describe: () => ({ runs: [] }) },
-  }, T);
-  const boards = (r) => [r.best, ...r.others].some((o) => o.legs.some((l) => l.kind === 'transit'));
-  assert.equal(boards(await ask(1.5)), true);
-  assert.equal(boards(await ask(1)), false);
+  }, T).then((r) => [r.best, ...r.others].find((o) => o.legs.some((l) => l.kind === 'transit')).legs.at(-1));
+};
+
+test('a Lime has to beat walking the same stretch by 5 minutes, or the rider walks it', async () => {
+  assert.equal((await lastStretch(1.5, 6.5)).kind, 'walk'); // 4 minutes saved
+  assert.equal((await lastStretch(1.5, 7.5)).lime, 'bike'); // 5 minutes saved
+  assert.equal((await lastStretch(5.5, 21)).lime, 'bike'); // too far to walk
 });
 
 test('Lime tells scooters from bikes, keeps rides near a Lime, and can leave out transfers', async () => {
@@ -330,8 +346,10 @@ test('Lime tells scooters from bikes, keeps rides near a Lime, and can leave out
   assert.equal((await otp.ride({ from: place, to: place, at: T, bike: 'lime' })).option, null, 'too far to walk to it');
   asked.length = 0;
   await otp.trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'lime', transit: ['bus'], transfers: 0 }, {}, T);
-  assert.equal(asked.length, 2);
-  assert.ok(asked.every((q) => q.includes('maximumTransfers:1')) && asked.some((q) => q.includes('egressMode:foot')));
+  assert.ok(asked.every((q) => q.includes('maximumTransfers:1')));
+  assert.ok(asked.every((q) => [...q.matchAll(/(?:access|egress)Mode:(\w+)/g)].every(([, mode]) => q.includes(`{streetMode:${mode},duration:`))), 'both ends have a limit');
+  const ends = asked.map((q) => /accessMode:(\w+),egressMode:(\w+)/.exec(q).slice(1).join(' to '));
+  assert.deepEqual(ends.sort(), ['bike_rental to bike_rental', 'bike_rental to foot', 'foot to bike_rental', 'foot to foot']);
 });
 
 test('Limes at a parking spot reach the engine as ordinary ones', () => {
@@ -353,7 +371,7 @@ test('the same bus ending with a Lime isn’t lost to the one ending with a walk
   const ways = [trip(lime(1.5)), trip({ kind: 'walk', minutes: 9 })];
   for (const options of [ways, [...ways].reverse()]) {
     const r = await plan({ from: { lat: 47.66, lon: -122.3 }, to: { lat: 47.65, lon: -122.31 }, when: { mode: 'now' }, bike: 'lime' }, {
-      otp: { run: async () => ({ calls: [] }), trips: async () => ({ options, errors: [] }), ride: async () => ({ option: { legs: [lime(7)], rideMin: 7, onBoardMin: 0, waitMin: 0, climbFt: 0, transfers: 0, minutes: 7 } }) },
+      otp: { run: async () => ({ calls: [] }), walk: async () => [{ kind: 'walk', minutes: 30 }], trips: async () => ({ options, errors: [] }), ride: async () => ({ option: { legs: [lime(7)], rideMin: 7, onBoardMin: 0, waitMin: 0, climbFt: 0, transfers: 0, minutes: 7 } }) },
       feedTimes: async () => ({}), streets: { toStreet: (p) => p, describe: () => ({ runs: [] }) },
     }, T);
     assert.ok([r.best, ...r.others].some((o) => o.legs.at(-1).lime && o.legs.length === 3));
@@ -390,6 +408,15 @@ test('a trip never rides past the best stop, gets off too soon, or boards at a w
   assert.equal(await stops(0, 4), '1-4'); // on too early
   assert.equal(await stops(1, 4), '1-4'); // already right
   assert.equal(await stops(1, 6, { usable: () => false }), '1-6'); // nothing we wouldn’t offer
+});
+
+test('a longer way from the right stop is swapped for the best one from that same stop', async () => {
+  const { otp, trip } = oneStreet((stop, leaving) => 2 + 3 * Math.abs(stop - (leaving ? 4 : 1)));
+  const slow = trip(1, 4);
+  slow.legs[2] = { ...slow.legs[2], minutes: 6 };
+  const better = await bestStops(slow, middle, { otp });
+  assert.equal(better.legs[1].id, '1-4');
+  assert.equal(better.legs[2].minutes, 2);
 });
 
 test('when the stops can’t be compared, the trip is still shown', async () => {

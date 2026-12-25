@@ -4,7 +4,8 @@ export const BALANCED = { ride: 1.5, wait: 1.5, climbPer100Ft: 3, transfer: 5, s
 export const EBIKE = { ...BALANCED, ride: 1.2, climbPer100Ft: 0.5, saveFt: Infinity, slowest: 1.5 }; // the motor takes most of the hill, so a hill alone is no reason to board
 // A Lime is paid for while you ride and never loaded on a bus. So halving the time on it is worth boarding for, even on a short hop, if the trip is at most 15 minutes longer
 // door to door and gets there at most 30 minutes later: time to spare at home isn't time on the way.
-export const LIME = { ...EBIKE, halves: true };
+// A minute on a paid Lime counts as much as a minute on foot.
+export const LIME = { ...EBIKE, ride: 1.5, halves: true };
 const soonEnough = (o, than) => o.minutes <= than.minutes + 15 && o.elapsedMin <= than.elapsedMin + 30;
 const NEAR_TIE = 3; // felt minutes
 const WORTH = { saveMin: 5, saveRideMin: 15, onBoard: 5, transferLeg: 3 };
@@ -19,12 +20,13 @@ export const signature = (o) => o.legs.filter((l) => l.kind === 'transit').map((
 
 const beats = (a, b) => a.elapsedMin <= b.elapsedMin && a.rideMin <= b.rideMin
   && (a.elapsedMin < b.elapsedMin || a.rideMin < b.rideMin);
+// Sooner with no more riding isn't better if it takes a longer walk or more climbing to get there.
 
 // An option has to be clearly better than another at something: sooner, flatter or less riding. times raises the bar.
 export const helps = (o, than, w = BALANCED, times = 1) => than.elapsedMin - o.elapsedMin >= WORTH.saveMin * times
   || than.climbFt - o.climbFt >= w.saveFt * times
   || than.rideMin - o.rideMin >= WORTH.saveRideMin * times
-  || Boolean(w.halves && times === 1 && o.legs.some((l) => l.lime) && o.rideMin <= than.rideMin / 2 && soonEnough(o, than));
+  || Boolean(w.halves && times === 1 && o.rideMin < than.rideMin && o.rideMin <= than.rideMin / 2 && soonEnough(o, than));
 
 // Minutes on board each time you get on. A bus that changes its number while you stay on is one ride.
 function onBoard(o) {
@@ -58,7 +60,7 @@ export function choose(transit, ride, liveMatters = false, weights = BALANCED) {
     // From the second transfer on, each one means loading the bike yet again, so each has to earn its place next to every trip with fewer.
     .filter((o, _, list) => o.transfers < 2 || list.every((p) => p.transfers >= o.transfers || helps(o, p, weights, o.transfers - p.transfers)));
   const all = ride ? [...eligible, ride] : eligible;
-  const fair = all.filter((o) => !all.some((p) => p !== o && beats(p, o)));
+  const fair = all.filter((o) => !all.some((p) => p !== o && beats(p, o) && effort(p) <= effort(o)));
   if (!fair.length) return { best: null, others: [] };
 
   const lowest = Math.min(...fair.map(effort));
@@ -71,7 +73,9 @@ export function choose(transit, ride, liveMatters = false, weights = BALANCED) {
   // Riding all the way is always shown on its own, so the other options are transit.
   const better = (o, list) => list.every((p) => helps(o, p, weights));
   const pickFrom = fair.filter((o) => o !== best && o !== ride && better(o, [best]));
-  const quickest = [...pickFrom].sort((a, b) => a.elapsedMin - b.elapsedMin)[0];
+  // The quickest, or an easier one that arrives within 3 minutes of it.
+  const soonest = Math.min(...pickFrom.map((o) => o.elapsedMin));
+  const quickest = pickFrom.filter((o) => o.elapsedMin <= soonest + NEAR_TIE).sort((a, b) => effort(a) - effort(b) || a.elapsedMin - b.elapsedMin)[0];
   const easiest = pickFrom.filter((o) => o !== quickest && better(o, [quickest])).sort((a, b) => a.climbFt - b.climbFt || a.rideMin - b.rideMin)[0];
   return { best, others: [quickest, easiest].filter(Boolean) };
 }

@@ -449,7 +449,7 @@ function drawBar(o) {
 }
 // One row for each way. Tap it and the details open inside it.
 function way(x, i) {
-  const open = trip.open === i, name = isRide(x) ? 'Ride all the way' : `Ride and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
+  const open = trip.open === i, name = isRide(x) ? 'Ride all the way' : `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
   return el('li', { class: open && 'open' },
     el('button', { type: 'button', id: `way-${i}`, 'aria-expanded': String(open), 'aria-controls': open && 'details', onclick: () => toggle(i) },
       el('span', { class: 'visually-hidden' }, `${name}, `), el('span', { class: 'when' }, el('strong', {}, duration(x.minutes)), ' ', el('span', { id: `clock-${i}`, class: 'clock' }, rowClock(x, Date.now()))), tinyHill(x, heightRange(trip.ways)),

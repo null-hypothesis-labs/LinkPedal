@@ -1,6 +1,7 @@
 // One request in, one recommended plan out.
 import { choose, worthBoarding, BALANCED, EBIKE, LIME } from './choose.mjs';
 import { bestStops } from './stops.mjs';
+import { usefulLimes, minutesOf, LONGEST_WALK } from './walks.mjs';
 
 const AREA = { south: 47.4, north: 47.85, west: -122.46, east: -122.1 }; // the map we loaded
 export const inArea = (p) => p.lat >= AREA.south && p.lat <= AREA.north && p.lon >= AREA.west && p.lon <= AREA.east;
@@ -24,8 +25,8 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   const arriveBy = when.mode === 'arrive';
   const at = when.mode === 'now' ? now : when.at;
   const feeds = await feedTimes(now);
-  // Walks over 20 minutes, and Limes that save less than a 5 minute walk (a quarter mile), aren't offered.
-  const usable = (o) => (bike !== 'lime' || o.legs.every((l) => (l.kind !== 'walk' || l.minutes <= 20) && (!l.lime || l.miles >= 0.25))) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
+  // With a Lime, long walks aren't offered.
+  const usable = (o) => (bike !== 'lime' || o.legs.every((l) => l.kind !== 'walk' || l.minutes <= LONGEST_WALK)) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
   const search = async (windowMin, rideMin) => {
     if (!transit.length) return { options: [], errors: [] };
     const r = await otp.trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, transfers }, feeds, now);
@@ -42,8 +43,15 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   // Several searches find the same trip. Keep one of each, or a trip we replace below could come back.
   // The same bus with a Lime at the end and with a walk at the end are two trips.
   const same = (o) => o.legs.map((l) => l.id ?? `${l.lime ?? l.kind} ${l.minutes.toFixed(1)}`).join();
-  let options = [...new Map(found.options.map((o) => [same(o), clock(o)])).values()];
-  const whole = ride.option;
+  const once = (list) => [...new Map(list.map((o) => [same(o), clock(o)])).values()];
+  let options = once(found.options), whole = ride.option;
+  if (bike === 'lime') {
+    options = once((await usefulLimes(options, { from, to, at }, otp)).filter(usable));
+    if (whole) [whole] = await usefulLimes([whole], { from, to, at }, otp);
+    // A bus with a walk at each end has to be quicker, door to door, than walking all the way.
+    const onFoot = apartM(from, to) < 3000 && options.some((o) => !o.rideMin) ? await otp.walk({ from, to, at }) : null;
+    if (onFoot) options = options.filter((o) => o.rideMin || o.minutes < minutesOf(onFoot));
+  }
   if (whole) {
     whole.leaveAt = arriveBy ? at - whole.minutes * 60000 : at;
     whole.arriveAt = whole.leaveAt + whole.minutes * 60000;
@@ -55,7 +63,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   // No trip is shown before its stops are compared with the others on the same bus or train. A better stop can change the pick, so pick again.
   const earnsItsPlace = (o) => usable(o) && worthBoarding(clock(o), whole, weights);
   const checked = new Set([whole, null]);
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 10; round++) {
     const fresh = [best, ...others].filter((o) => !checked.has(o));
     if (!fresh.length) break;
     await Promise.all(fresh.map(async (o) => {
