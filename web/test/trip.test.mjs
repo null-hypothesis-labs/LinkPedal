@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setTimes, retime, brokenTransfer, uphillSaved, timeline, itinerary } from '../public/trip.js';
+import { setTimes, retime, brokenTransfer, parts, itinerary } from '../public/trip.js';
 import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromSeattle } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
@@ -25,25 +25,26 @@ function option({ ride = 0, onBoard = 0, wait = 0, climb = 0, idle = 0, stop = '
   return { legs, rideMin: ride, onBoardMin: onBoard, waitMin: wait, climbFt: climb, idleMin: idle, transfers, rail: rail && onBoard > 0, live, minutes, elapsedMin: minutes + idle, leaveAt: at(idle), arriveAt: at(idle + minutes) };
 }
 
-test('leave time counts the ride and 2 min to load, plus 2 more when only scheduled', () => {
+test('leave time counts the ride and 1 min to reach the platform or stop', () => {
   const live = setTimes({ legs: [bike(6), train(20, 42), bike(4)] });
-  assert.equal(live.leaveAt, at(12));
+  assert.equal(live.leaveAt, at(13));
   assert.equal(live.arriveAt, at(46));
-  assert.equal(live.minutes, 34);
-  assert.equal(setTimes({ legs: [bike(6), train(20, 42, { live: false })] }).leaveAt, at(10));
+  assert.equal(live.minutes, 33);
+  assert.equal(setTimes({ legs: [bike(6), train(20, 42, { live: false })] }).leaveAt, at(13));
 });
 
 test('a delay moves the leave time and the arrival', () => {
   const o = setTimes({ legs: [bike(6), train(20, 42), bike(4)] });
   const later = retime(o, { a: { departAt: at(25), arriveAt: at(47), live: true } });
-  assert.equal(later.leaveAt, at(17));
+  assert.equal(later.leaveAt, at(18));
   assert.equal(later.arriveAt, at(51));
-  assert.equal(o.leaveAt, at(12), 'the original plan is untouched');
+  assert.equal(o.leaveAt, at(13), 'the original plan is untouched');
 });
 
-test('live times dropping out makes the plan leave earlier', () => {
+test('when live times drop out, the plan keeps its time but stops saying Live', () => {
   const o = setTimes({ legs: [bike(6), train(20, 42)] });
-  assert.equal(retime(o, { a: { departAt: at(20), arriveAt: at(42), live: false } }).leaveAt, at(10));
+  const later = retime(o, { a: { departAt: at(20), arriveAt: at(42), live: false } });
+  assert.deepEqual([later.leaveAt, later.live], [at(13), false]);
 });
 
 test('a delay that breaks a transfer is caught', () => {
@@ -231,13 +232,6 @@ test('a street on its own, or a corner, beats a shop on that street', () => {
   assert.equal(search('25th and 55th')[0].kind, 'Corner');
 });
 
-test('uphill saved counts only the climb, never the downhill', () => {
-  const ride = { climbFt: 400 };
-  assert.deepEqual(uphillSaved({ climbFt: 62 }, ride), { feet: 340, text: 'uphill saved' });
-  assert.equal(uphillSaved({ climbFt: 390 }, ride).feet, 0);
-  assert.equal(uphillSaved({ climbFt: 500 }, ride).text, 'more uphill than riding');
-});
-
 test('downhill is measured apart from uphill', () => {
   const profile = [100, 60, null, 70].map((elevation) => ({ elevation }));
   assert.equal(Math.round(dropFeet(profile)), 131);
@@ -250,11 +244,9 @@ test('the hill chart tells climbs from descents', () => {
   assert.deepEqual(stretches([[0, 10], [0.5, 10], [1, 10]]).map((r) => r.up), [false]);
 });
 
-test('a trip’s bar has every part and the wait, and adds up to the total', () => {
-  const o = setTimes({ legs: [{ ...bike(6), miles: 1 }, train(20, 42), { ...bike(4), miles: 0.5 }] });
-  const parts = timeline(o);
-  assert.deepEqual(parts.map((p) => p.kind), ['bike', 'wait', 'transit', 'bike']);
-  assert.equal(parts.reduce((n, p) => n + p.minutes, 0), o.minutes);
+test('a trip’s bar has only the moving parts, sized by their real minutes', () => {
+  const o = setTimes({ legs: [{ ...bike(3), miles: 0.3 }, train(20, 42), { kind: 'walk', minutes: 0.2, miles: 0.01 }, { ...bike(4), miles: 0.5 }, { ...bike(2), miles: 0.2 }] });
+  assert.deepEqual(parts(o).map((p) => [p.kind, p.minutes]), [['bike', 3], ['transit', 22], ['bike', 6]]);
 });
 
 test('the home page drawing ends where it began, so the loop has no jump', () => {

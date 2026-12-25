@@ -61,7 +61,7 @@ The page only answers on your own computer by default. "Use my location" needs l
 - Change the places, bike, transit or time on the results page; it plans again by itself.
 - One row for each way there, with its total time, arrival, uphill feet and a tiny hill line. The line shows only what you ride, with a gap where a train, bus or boat carries you, and all lines share one height scale. Tap it and the details open inside it.
 - Each trip has its own page of steps: where you get on, how many stops, where you get off or change, and each turn of the ride.
-- A hill chart with feet up and feet down, the hill a train or bus carries you over, and the uphill you save next to riding. Downhill never counts as saved.
+- A bar and a hill chart, both drawn to scale by time, with feet up, feet down and the hill a train or bus carries you over.
 - "Follow me" shows where you are and your next turn while the page is open.
 
 ## How a plan is chosen
@@ -69,7 +69,7 @@ The page only answers on your own computer by default. "Use my location" needs l
 - An e-bike counts riding 1.2 times and 100 ft of climbing as half a minute.
 - At most one transfer. With a transfer, stops are up to 15 minutes' ride away, or 30 when there is nothing closer. Without one, up to 30.
 - A train, bus or boat is only offered if it saves 5 minutes, 100 ft of climbing or 15 minutes of riding, next to riding all the way and next to the top pick. On a hop of under 5 minutes, saving riding alone isn't enough. A trip with a transfer is dropped if either ride is under 3 minutes.
-- "Leave in" includes 2 minutes to load the bike, and 2 more when there is no live time.
+- "Leave in" includes 1 minute to get from the street to the platform or stop.
 - "Live" shows only when the agency's data is 90 seconds old or less.
 
 ## Data sources

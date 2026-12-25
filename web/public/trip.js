@@ -1,6 +1,5 @@
 // Leave time and arrival, shared by the server and the page.
-export const LOAD_BIKE_MIN = 2; // time to get the bike to the platform or on the rack
-export const UNSURE_MIN = 2; // extra when the time is only scheduled
+export const BOARD_MIN = 1; // from the street to the platform or stop
 
 // Fills in leaveAt, arriveAt, minutes and live from the trip's legs. Times are epoch milliseconds.
 export function setTimes(option) {
@@ -10,9 +9,8 @@ export function setTimes(option) {
   const before = option.legs.slice(0, option.legs.indexOf(first));
   const after = option.legs.slice(option.legs.indexOf(last) + 1);
   const total = (legs) => legs.reduce((sum, l) => sum + l.minutes, 0);
-  const buffer = LOAD_BIKE_MIN + (first.live ? 0 : UNSURE_MIN);
   option.live = first.live;
-  option.leaveAt = first.departAt - Math.round((total(before) + buffer) * 60000);
+  option.leaveAt = first.departAt - Math.round((total(before) + BOARD_MIN) * 60000);
   option.arriveAt = last.arriveAt + Math.round(total(after) * 60000);
   option.minutes = (option.arriveAt - option.leaveAt) / 60000;
   return option;
@@ -24,29 +22,13 @@ export function retime(option, updates) {
   return setTimes({ ...option, legs });
 }
 
-// The uphill an option saves next to riding all the way. Going downhill was never work, so it doesn't count.
-export function uphillSaved(option, ride) {
-  const saved = Math.round((ride.climbFt - option.climbFt) / 10) * 10;
-  if (Math.abs(saved) < 30) return { feet: 0, text: 'About as much uphill as riding' };
-  return { feet: saved, text: saved > 0 ? 'uphill saved' : 'more uphill than riding' };
-}
-
-// The parts of a trip in order, with the waits between them, for drawing to scale.
-export function timeline(option) {
+// The moving parts of a trip in order, for drawing to scale by time. Waits are left out.
+export function parts(option) {
   const out = [];
-  let clock = option.leaveAt;
-  for (const l of option.legs) {
-    if (l.kind === 'transit') {
-      const wait = (l.departAt - clock) / 60000;
-      if (wait >= 1) out.push({ kind: 'wait', minutes: wait });
-      out.push({ kind: 'transit', minutes: l.minutes, leg: l });
-      clock = l.arriveAt;
-    } else {
-      clock += l.minutes * 60000;
-      if (l.miles <= 0.02) continue; // the last few feet inside a station
-      const last = out.at(-1);
-      if (last?.kind === l.kind) last.minutes += l.minutes; else out.push({ kind: l.kind, minutes: l.minutes, leg: l });
-    }
+  for (const leg of option.legs) {
+    if (leg.kind !== 'transit' && leg.miles <= 0.02) continue; // the last few feet inside a station
+    const last = out.at(-1);
+    if (last && last.kind === leg.kind && leg.kind !== 'transit') { last.minutes += leg.minutes; last.legs.push(leg); } else out.push({ kind: leg.kind, minutes: leg.minutes, leg, legs: [leg] });
   }
   return out;
 }

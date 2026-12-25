@@ -1,6 +1,6 @@
-import { retime, brokenTransfer, uphillSaved, timeline, itinerary } from './trip.js';
+import { retime, brokenTransfer, parts, itinerary } from './trip.js';
 import { project, metresPerUnit } from './geo.js';
-import { el, svg, distance, lineStyle, rideLine, isLane, INK } from './dom.js';
+import { el, svg, distance, lineStyle, rideLine, isLane, shortLine, INK } from './dom.js';
 import { whereOnRoute } from './follow.js';
 import { createMap } from './map.js';
 import { hillChart, tinyHill, heightRange } from './hill.js';
@@ -342,14 +342,6 @@ async function planAgain(e) {
   await findTrip({ from, to, when, bike, transit });
 }
 
-// Which stop to ride to first: the one instruction that matters most.
-function goTo(o) {
-  const legs = o.legs.filter((l) => l.kind === 'transit' || l.miles > 0.02), i = legs.findIndex((l) => l.kind === 'transit');
-  if (!i) return `Board at ${legs[0].from}`;
-  const before = legs.slice(0, i);
-  return `${before.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} ${duration(before.reduce((n, l) => n + l.minutes, 0))} to ${legs[i].from}`;
-}
-
 // Rally "tulip" signs: come in at the dot, go out at the arrow.
 const BEND = { left: -90, slightlyLeft: -45, hardLeft: -135, right: 90, slightlyRight: 45, hardRight: 135, uturnLeft: -170, uturnRight: 170, circleClockwise: 90, circleCounterclockwise: -90 };
 function tulip(turn, color = INK) {
@@ -400,14 +392,24 @@ const VEHICLE = (service) => (service === 'Water Taxi'
   ? svg('svg', { viewBox: '0 0 20 20', role: 'img', 'aria-label': 'Boat', class: 'vehicle' }, svg('path', { d: 'M2 12h16l-3 5H5zM6 12V7h7l2 5M9 7V3' }))
   : svg('svg', { viewBox: '0 0 20 20', role: 'img', 'aria-label': service === 'Bus' ? 'Bus' : 'Train', class: 'vehicle' }, svg('path', { d: service === 'Bus' ? 'M3 3h14v12H3zM3 10h14M5 15v3M15 15v3M6 12.6h1M13 12.6h1' : 'M5 2h10v13H5zM5 9h10M7 15l-3 4M13 15l3 4M8 12h.5M11.5 12h.5' })));
 const paint = (leg) => `background:${lineStyle(leg).color};color:${lineStyle(leg).text}`;
-const signs = (x) => el('span', { class: 'signs' }, ...timeline(x).filter((t) => t.kind !== 'wait').map(({ kind, leg }) => (kind === 'transit' ? el('b', { style: paint(leg) }, leg.service === 'Link' ? leg.line : lineName(leg)) : SIGNS[kind]())));
+const signs = (x) => el('span', { class: 'signs' }, ...parts(x).map(({ kind, leg }) => (kind === 'transit' ? el('b', { style: paint(leg) }, leg.service === 'Link' ? leg.line : lineName(leg)) : SIGNS[kind]())));
 const slope = (d) => svg('svg', { viewBox: '0 0 20 20', class: 'slope', 'aria-hidden': 'true' }, svg('path', { d }));
 const UP = 'M3 16 16 4M7 4h9v9', DOWN = 'M3 4 16 16M16 7v9H7';
 
-// Each part of the trip, as wide as the time it takes.
-function bar(x) {
-  return el('div', { class: 'bar' }, ...timeline(x).map(({ kind, minutes, leg }) => el('span', { class: kind, style: `flex-grow:${minutes.toFixed(1)}` },
-    el('b', { style: kind === 'transit' && paint(leg) }, kind === 'transit' ? lineName(leg) : SIGNS[kind]?.()), kind !== 'wait' && `${Math.max(1, Math.round(minutes))} min`)));
+// Each part of the trip, as wide as the time it takes. What doesn't fit is left out: the steps have it all.
+function drawBar(o) {
+  const box = $('bar'), list = parts(o);
+  if (!box) return;
+  box.replaceChildren(...list.map(({ kind, minutes, leg }) => el('span', { class: kind, style: `flex-grow:${minutes.toFixed(2)}` },
+    el('b', { style: kind === 'transit' && paint(leg) }, kind === 'transit' ? el('span', {}, lineName(leg)) : SIGNS[kind]()), el('small', {}, `${Math.max(1, Math.round(minutes))} min`))));
+  let taken = -Infinity;
+  [...box.children].forEach((part, i) => {
+    const block = part.firstChild, inside = block.firstChild, room = block.clientWidth - 6, label = part.lastChild;
+    if (inside.getBoundingClientRect().width > room && list[i].kind === 'transit') inside.textContent = shortLine(list[i].leg);
+    if (inside.getBoundingClientRect().width > room) inside.remove();
+    const { left, right } = label.getBoundingClientRect();
+    if (left < taken + 6) label.style.visibility = 'hidden'; else taken = right;
+  });
 }
 // One row for each way. Tap it and the details open inside it.
 function way(x, i) {
@@ -419,14 +421,10 @@ function way(x, i) {
     open && el('div', { id: 'details' }, ...details(x)));
 }
 
-// Uphill, downhill, and what this way saves next to riding.
-function rise(o) {
-  const { ride } = trip.result, saves = ride && !isRide(o) && uphillSaved(o, ride);
-  return el('p', { class: 'rise' },
-    el('span', {}, slope(UP), el('b', {}, feet(o.climbFt)), 'up'),
-    el('span', {}, slope(DOWN), el('b', {}, feet(o.dropFt)), 'down'),
-    saves && el('span', { class: saves.feet > 0 ? 'saved' : 'same' }, saves.feet !== 0 && el('b', {}, feet(Math.abs(saves.feet))), saves.text));
-}
+// Uphill and downhill on the parts you ride.
+const rise = (o) => el('p', { class: 'rise' },
+  el('span', {}, slope(UP), el('b', {}, feet(o.climbFt)), 'up'),
+  el('span', {}, slope(DOWN), el('b', {}, feet(o.dropFt)), 'down'));
 
 // What the ride is like, in one line that also explains the strip under the chart.
 function streetKey(o) {
@@ -438,22 +436,21 @@ function streetKey(o) {
 }
 function drawHill() {
   const o = shown();
+  drawBar(o);
   const skipped = new Map(o.legs.filter((l) => l.kind === 'transit').map((l) => [l, hills.get(`${l.from}>${l.to}`)]));
   $('hill').replaceChildren(hillChart(o, skipped, $('hill').clientWidth || 375));
 }
 
 // What opens inside a way: when to leave, the parts, the hills, the streets, and the way to its steps.
 function details(o) {
-  const first = o.legs.find((l) => l.kind === 'transit');
+  const first = !isRide(o);
   return [
     ...alerts(),
-    first && el('p', { id: 'leave' }),
-    first && el('p', { class: 'first' }, goTo(o), el('span', { id: 'live', hidden: true }, 'Live')),
-    first && bar(o),
+    first && el('div', { class: 'lead' }, el('p', { id: 'leave' }), el('span', { id: 'live', hidden: true }, 'Live')),
+    first && el('div', { id: 'bar' }),
     rise(o),
     el('div', { id: 'hill' }),
     streetKey(o),
-    o.next && el('p', { class: 'next' }, `Next: ${lineName({ ...first, line: o.next.line })} at ${short(o.next.departAt)}, arrive ${short(o.next.arriveAt)}`),
     el('button', { type: 'button', id: 'see-steps', onclick: openSteps }, first ? 'Stops and turns' : 'Turn by turn'),
   ].filter(Boolean);
 }

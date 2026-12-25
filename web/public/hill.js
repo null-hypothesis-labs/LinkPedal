@@ -1,5 +1,5 @@
 // The hill chart: your ride in green, darker where you climb. Hatching is the ground a train or bus carries you over, orange where it climbs.
-import { svg, distance, lineStyle, shortLine, rideLine, RIDE } from './dom.js';
+import { svg, lineStyle, rideLine, RIDE } from './dom.js';
 
 // Splits a height line into stretches that climb and stretches that don't.
 // A climb is steeper than 1% over a block or so, and gains at least 10 ft; smaller bumps join what's around them.
@@ -27,17 +27,17 @@ export function heightRange(ways) {
   const low = Math.min(...heights);
   return { low, high: Math.max(...heights, low + 150) };
 }
-// A trip's hills as a tiny line: only the parts you ride, with a gap where a train, bus or boat carries you.
-export function tinyHill(option, { low, high }, W = 72, H = 24, GAP = 12) {
+// A trip's hills as a tiny line: only the parts you ride, with a gap where a train, bus or boat carries you. As wide as the time each part takes.
+export function tinyHill(option, { low, high }, W = 72, H = 24) {
   const y = (h) => (H - 3 - ((h - low) / (high - low)) * (H - 5)).toFixed(1);
   const legs = option.legs.filter((l) => l.kind === 'transit' || l.hill?.length > 1);
-  const rides = legs.filter((l) => l.kind !== 'transit'), least = 8; // even a short ride can be seen
-  const total = rides.reduce((n, l) => n + l.minutes, 0) || 1, spare = W - GAP * (legs.length - rides.length) - least * rides.length;
+  const total = legs.reduce((n, l) => n + l.minutes, 0) || 1;
   const out = [];
   let x = 0;
   for (const l of legs) {
-    if (l.kind === 'transit') { x += GAP; continue; }
-    const w = least + (l.minutes / total) * spare, long = l.hill.at(-1)[0] || 1;
+    const w = (l.minutes / total) * W;
+    if (l.kind === 'transit') { x += w; continue; }
+    const long = l.hill.at(-1)[0] || 1;
     const line = l.hill.map(([d, h]) => `${(x + (d / long) * w).toFixed(1)} ${y(h)}`).join('L');
     out.push(svg('path', { d: `M${x.toFixed(1)} ${H}L${line}L${(x + w).toFixed(1)} ${H}Z`, class: 'ground' }), svg('path', { d: `M${line}`, class: 'ridden' }));
     x += w;
@@ -46,18 +46,12 @@ export function tinyHill(option, { low, high }, W = 72, H = 24, GAP = 12) {
 }
 
 export function hillChart(option, skipped, width) {
-  const H = 128, top = 8, base = 94;
+  const H = 112, top = 8, base = 94;
   const legs = option.legs.filter((l) => l.kind === 'transit' || l.miles > 0.02);
-  const ridden = legs.reduce((n, l) => n + (l.miles ?? 0), 0);
-  const rides = legs.filter((l) => l.kind === 'transit').length;
-  // Rides aboard are often far longer than the bike parts, so they get at most half the width.
-  const wide = (l) => (l.kind === 'transit' ? Math.min(skipped.get(l)?.miles || 1, Math.max(ridden, 0.4) / rides) : l.miles);
-  const total = legs.reduce((n, l) => n + wide(l), 0) || 1;
-  const small = Math.min(56, width / legs.length / 1.6);
-  const spare = width - small * legs.length;
+  const total = legs.reduce((n, l) => n + l.minutes, 0) || 1; // as wide as the time it takes, like the bar above it
   let x = 0;
   const parts = legs.map((l) => {
-    const w = small + (wide(l) / total) * spare, data = l.kind === 'transit' ? skipped.get(l)?.hill ?? [] : l.hill;
+    const w = (l.minutes / total) * width, data = l.kind === 'transit' ? skipped.get(l)?.hill ?? [] : l.hill;
     const part = { l, x, w, data, miles: data.at(-1)?.[0] || 1 };
     x += w;
     return part;
@@ -93,10 +87,6 @@ export function hillChart(option, skipped, width) {
     }
   }
   out.push(svg('line', { x1: 0, x2: width, y1: base, y2: base, stroke: '#c4c8ce', 'stroke-width': 1 }));
-  for (const p of parts) {
-    const text = p.l.kind === 'transit' ? shortLine(p.l) : distance(p.l.miles);
-    out.push(svg('text', { x: p.x + p.w / 2, y: H - 6, 'text-anchor': 'middle', class: 'under', style: p.l.kind === 'transit' && 'font-weight:700;fill:#0b0b0c' }, text));
-  }
   const hatch = (id, color) => svg('pattern', { id, width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, svg('rect', { width: 6, height: 6, fill: '#fff' }), svg('line', { x1: 0, x2: 0, y1: 0, y2: 6, stroke: color, 'stroke-width': 1.8 }));
   return svg('svg', { viewBox: `0 0 ${width} ${H}`, class: 'hill', role: 'img', 'aria-label': 'Hills along the trip. The numbers are written above.' },
     svg('defs', {}, hatch('hatch', '#d3d6da'), hatch('hatch-up', '#e14a20')),
