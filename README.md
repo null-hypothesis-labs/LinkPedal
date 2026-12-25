@@ -5,7 +5,7 @@ A bike and transit trip planner for Seattle. It tells a rider which station to r
 
 ## Status
 - [x] Routing engine: streets, hills, Link and bus schedules, live delays
-- [ ] Answer card (web app)
+- [ ] Answer card (web app): built, not yet used on a real trip
 - [ ] Why this station
 - [ ] Station trouble: elevators and crowding
 - [ ] Ride only, and personal fit
@@ -13,7 +13,7 @@ A bike and transit trip planner for Seattle. It tells a rider which station to r
 
 ## Folders
 - `engine/`: the routing engine, built on [OpenTripPlanner](https://www.opentripplanner.org/) 2.10.0
-- `web/`: the web app (not started)
+- `web/`: the phone web page and its small server. No packages to install.
 
 ## Run the engine
 Needs a Mac with Homebrew and enough memory (tested with 16 GB). The data is about 900 MB and is not stored in this repo.
@@ -31,7 +31,30 @@ engine/build.sh
 engine/start.sh
 ```
 
-Then open http://localhost:8080/.
+Then open http://localhost:8080/ for the engine's own test map.
+
+## Run the web app
+Needs Node 24.2 or newer, and the engine running in another window.
+
+```bash
+cd web
+```
+```bash
+npm run places
+```
+```bash
+npm start
+```
+
+`npm run places` builds the place search from the map. Run it once, and again after new map data. Then open http://localhost:3000/. Run the tests with `npm test`.
+
+The page only answers on your own computer by default. "Use my location" needs localhost or HTTPS. Searches and locations are not logged or stored on the server.
+
+## How a plan is chosen
+- Times are weighed by how they feel: riding and waiting count 1.5 times, and each 100 ft of climbing adds 3 minutes. These are starting values, not tested with riders yet.
+- At most one transfer. A hop of under 5 minutes has to save 5 minutes or 100 ft of climbing.
+- "Leave in" includes 2 minutes to load the bike, and 2 more when there is no live time.
+- "Live" shows only when the agency's data is 90 seconds old or less.
 
 ## Data sources
 - Map: [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, through [Geofabrik](https://download.geofabrik.de/)

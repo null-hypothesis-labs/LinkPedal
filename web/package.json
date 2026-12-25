@@ -1,0 +1,12 @@
+{
+  "name": "linkpedal-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=24.2" },
+  "scripts": {
+    "places": "node build-places.mjs",
+    "start": "node server.mjs",
+    "test": "node --test"
+  }
+}

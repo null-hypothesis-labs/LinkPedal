@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f6f3">
+<title>LinkPedal</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<main>
+  <section id="home" aria-labelledby="home-title">
+    <p class="eyebrow">Seattle · your own bike</p>
+    <h1 id="home-title">Where to?</h1>
+    <form id="form" autocomplete="off" novalidate>
+      <div class="fields">
+        <div class="field">
+          <label for="to">To</label>
+          <input id="to" type="text" placeholder="Place or address" role="combobox" aria-expanded="false" aria-controls="to-list" aria-autocomplete="list" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+          <ul id="to-list" role="listbox" aria-label="Places for the end of the trip" hidden></ul>
+        </div>
+        <div class="field">
+          <label for="from">From</label>
+          <input id="from" type="text" placeholder="Place or address" role="combobox" aria-expanded="false" aria-controls="from-list" aria-autocomplete="list" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+          <ul id="from-list" role="listbox" aria-label="Places for the start of the trip" hidden></ul>
+        </div>
+      </div>
+      <div class="row">
+        <button type="button" id="locate" class="chip">Use my location</button>
+        <label class="visually-hidden" for="when">When</label>
+        <select id="when" class="chip">
+          <option value="now">Leave now</option>
+          <option value="depart">Leave at</option>
+          <option value="arrive">Arrive by</option>
+        </select>
+        <label class="visually-hidden" for="time">Date and time</label>
+        <input id="time" class="chip" type="datetime-local" hidden>
+      </div>
+      <p id="form-note" class="note" role="alert"></p>
+      <button type="submit" class="primary" id="go">Find my way</button>
+    </form>
+    <div id="recent" hidden>
+      <h2>Recent</h2>
+      <ul class="card list" id="recent-list"></ul>
+    </div>
+    <p class="fine">No account needed. Recent places stay on this device. Map data © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap contributors</a>.</p>
+  </section>
+  <section id="answer" aria-live="off" hidden></section>
+</main>
+</body>
+</html>

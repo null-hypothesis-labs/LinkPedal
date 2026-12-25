@@ -19,6 +19,7 @@ docs/private/
 *.key
 
 # Web app
+web/data/
 node_modules/
 dist/
 build/
