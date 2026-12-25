@@ -27,23 +27,21 @@ export function heightRange(ways) {
   const low = Math.min(...heights);
   return { low, high: Math.max(...heights, low + 150) };
 }
-// A trip's hills as a tiny line: green where you ride, grey where a train, bus or boat carries you. As wide as the time each part takes.
-export function tinyHill(option, { low, high }, W = 64, H = 22) {
-  const y = (h) => (H - 2 - ((h - low) / (high - low)) * (H - 4)).toFixed(1);
+// A trip's hills as a tiny line: only the parts you ride, with a gap where a train, bus or boat carries you.
+export function tinyHill(option, { low, high }, W = 72, H = 24, GAP = 12) {
+  const y = (h) => (H - 3 - ((h - low) / (high - low)) * (H - 5)).toFixed(1);
   const legs = option.legs.filter((l) => l.kind === 'transit' || l.hill?.length > 1);
-  const total = legs.reduce((n, l) => n + l.minutes, 0) || 1, out = [];
+  const rides = legs.filter((l) => l.kind !== 'transit'), least = 8; // even a short ride can be seen
+  const total = rides.reduce((n, l) => n + l.minutes, 0) || 1, spare = W - GAP * (legs.length - rides.length) - least * rides.length;
+  const out = [];
   let x = 0;
-  legs.forEach((l, i) => {
-    const w = (l.minutes / total) * W;
-    if (l.kind === 'transit') {
-      const before = legs[i - 1]?.hill?.at(-1)?.[1], after = legs[i + 1]?.hill?.[0]?.[1], a = before ?? after ?? low, b = after ?? before ?? low;
-      out.push(svg('path', { d: `M${x.toFixed(1)} ${y(a)}L${(x + w).toFixed(1)} ${y(b)}`, class: 'carried' }));
-    } else {
-      const long = l.hill.at(-1)[0] || 1, line = l.hill.map(([d, h]) => `${(x + (d / long) * w).toFixed(1)} ${y(h)}`).join('L');
-      out.push(svg('path', { d: `M${x.toFixed(1)} ${H}L${line}L${(x + w).toFixed(1)} ${H}Z`, class: 'ground' }), svg('path', { d: `M${line}`, class: 'ridden' }));
-    }
+  for (const l of legs) {
+    if (l.kind === 'transit') { x += GAP; continue; }
+    const w = least + (l.minutes / total) * spare, long = l.hill.at(-1)[0] || 1;
+    const line = l.hill.map(([d, h]) => `${(x + (d / long) * w).toFixed(1)} ${y(h)}`).join('L');
+    out.push(svg('path', { d: `M${x.toFixed(1)} ${H}L${line}L${(x + w).toFixed(1)} ${H}Z`, class: 'ground' }), svg('path', { d: `M${line}`, class: 'ridden' }));
     x += w;
-  });
+  }
   return svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'tiny', 'aria-hidden': 'true' }, ...out);
 }
 
