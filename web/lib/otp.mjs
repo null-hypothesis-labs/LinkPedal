@@ -40,18 +40,19 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     return Boolean(leg.realtime && time && now - time <= staleMs);
   };
 
-  async function trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, transfers = 1 }, feeds, now) {
+  async function trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, transfers = Infinity }, feeds, now) {
     const modes = transit.flatMap((k) => TRANSIT[k]).map((m) => `{transportMode:${m}}`).join(',');
-    const most = transfers + 1; // the engine’s “maximumTransfers” counts rides, so 2 means one transfer
+    // The engine’s “maximumTransfers” counts rides, so 2 means one transfer. Allowed more, it can leave out a near-equal trip with fewer, so ask for those too.
+    const limits = [transfers + 1, 3, 2].filter((n, i) => i === 0 || n < transfers + 1);
     const search = (name, rides, reach, start = 'bicycle', end = start) => `${name}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},maximumTransfers:${rides},boardSlackDefault:120,
+      arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},${rides === Infinity ? '' : `maximumTransfers:${rides},`}boardSlackDefault:120,
       ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:${start},duration:"PT${reach}M"}],
       modes:{accessMode:${start},egressMode:${end},transportModes:[${modes}]})
       {routingErrors{code} tripPatterns{legs{${LEG}}}}`;
     // The engine adds a second bus sooner than a longer ride, so also ask for one-ride trips with more riding at each end.
     // With a Lime, the far end is either a walk or another Lime.
-    const searches = bike === 'lime' ? LIMES.flatMap((k) => [search(k, most, rideMin, k), search(`${k}_walk`, most, rideMin, k, 'foot')])
-      : [search('trip', most, rideMin), search('single', 1, SINGLE_REACH)];
+    const searches = bike === 'lime' ? limits.flatMap((n, i) => LIMES.flatMap((k) => [search(`${k}${i}`, n, rideMin, k), search(`${k}_walk${i}`, n, rideMin, k, 'foot')]))
+      : [...limits.map((n, i) => search(`trip${i}`, n, rideMin)), search('single', 1, SINGLE_REACH)];
     const found = Object.assign({}, ...await Promise.all(searches.map((s) => ask(`{${s}}`))));
     const options = Object.values(found).flatMap((t) => t.tripPatterns).map((p) => toOption(p, (l) => isLive(l, feeds, now), bike))
       .filter((o) => o.legs.some((l) => l.kind === 'transit'));

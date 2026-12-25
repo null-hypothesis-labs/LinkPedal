@@ -97,11 +97,14 @@ test('a bus that saves no real time, climbing or riding is not offered', () => {
   assert.deepEqual(choose([fast, slower], option({ ride: 30, climb: 256 })), { best: fast, others: [] }, 'better than riding, but not than the train');
 });
 
-test('a second transfer has to earn its place', () => {
+test('from the second on, each transfer has to earn its place', () => {
   const one = option({ ride: 10, onBoard: 50, stop: 'A', transfers: 1 });
   const two = (onBoard) => option({ ride: 9, onBoard, stop: 'B', transfers: 2 });
   assert.equal(choose([one, two(49)], null).best, one);
   assert.equal(choose([one, two(25)], null).best.transfers, 2);
+  const four = (onBoard) => option({ ride: 9, onBoard, stop: 'C', transfers: 4 });
+  assert.deepEqual(choose([one, four(40)], null), { best: one, others: [] }, 'three more transfers to save 11 minutes');
+  assert.equal(choose([one, four(20)], null).best.transfers, 4);
 });
 
 test('a trip with a transfer drops out when one ride is under 3 minutes', () => {
@@ -357,11 +360,14 @@ test('changing is one step with both times, and names the next stop when it diff
   assert.deepEqual([cross.some((s) => s.kind === 'walk'), cross.find((s) => s.name === 'B').changeAt], [false, 'C']);
 });
 
-test('a ride under 2 minutes between two buses is left out, but not at either end or on a Lime', () => {
+test('a tiny ride between two trains or buses is left out, but not at either end or on a Lime', () => {
   const trip = (minutes, lime) => setTimes({ legs: [{ ...bike(1), miles: 0.2 }, train(20, 42), { ...bike(minutes), miles: 0.2, lime }, train(50, 60, { from: 'C', to: 'D' }), { ...bike(1), miles: 0.2 }] });
   const kinds = (o) => parts(o).map((p) => p.kind).join(' ');
   assert.equal(kinds(trip(1.9)), 'bike transit transit bike');
   assert.equal(kinds(trip(2)), 'bike transit bike transit bike');
+  const buses = (minutes) => { const o = trip(minutes); for (const l of o.legs) if (l.kind === 'transit') l.service = 'Bus'; return o; };
+  assert.equal(kinds(buses(1.4)), 'bike transit transit bike');
+  assert.equal(kinds(buses(1.5)), 'bike transit bike transit bike');
   assert.equal(kinds(trip(1, 'bike')), 'bike transit bike transit bike');
   assert.equal(brokenTransfer(setTimes({ legs: [train(20, 42), bike(1.5), train(43, 60)] })), true, 'the time still counts');
 });

@@ -16,10 +16,10 @@ export const signature = (o) => o.legs.filter((l) => l.kind === 'transit').map((
 const beats = (a, b) => a.elapsedMin <= b.elapsedMin && a.rideMin <= b.rideMin
   && (a.elapsedMin < b.elapsedMin || a.rideMin < b.rideMin);
 
-// An option has to be clearly better than another at something: sooner, flatter or less riding.
-export const helps = (o, than, w = BALANCED) => than.elapsedMin - o.elapsedMin >= WORTH.saveMin
-  || than.climbFt - o.climbFt >= w.saveFt
-  || than.rideMin - o.rideMin >= WORTH.saveRideMin;
+// An option has to be clearly better than another at something: sooner, flatter or less riding. times raises the bar.
+export const helps = (o, than, w = BALANCED, times = 1) => than.elapsedMin - o.elapsedMin >= WORTH.saveMin * times
+  || than.climbFt - o.climbFt >= w.saveFt * times
+  || than.rideMin - o.rideMin >= WORTH.saveRideMin * times;
 
 // Boarding has to beat riding all the way. On a hop of under 5 minutes, less riding alone isn't enough.
 export function worthBoarding(o, ride, w = BALANCED) {
@@ -43,8 +43,8 @@ export function choose(transit, ride, liveMatters = false, weights = BALANCED) {
   }
   const firsts = [...groups.values()];
   const eligible = firsts.filter((o) => worthBoarding(o, ride, weights))
-    // A second transfer means loading the bike a third time, so it has to help next to every trip with fewer.
-    .filter((o, _, list) => o.transfers < 2 || list.every((p) => p.transfers >= o.transfers || helps(o, p, weights)));
+    // From the second transfer on, each one means loading the bike yet again, so each has to earn its place next to every trip with fewer.
+    .filter((o, _, list) => o.transfers < 2 || list.every((p) => p.transfers >= o.transfers || helps(o, p, weights, o.transfers - p.transfers)));
   const all = ride ? [...eligible, ride] : eligible;
   const fair = all.filter((o) => !all.some((p) => p !== o && beats(p, o)));
   if (!fair.length) return { best: null, others: [] };

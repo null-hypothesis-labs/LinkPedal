@@ -22,14 +22,14 @@ export function retime(option, updates) {
   return setTimes({ ...option, legs });
 }
 
-// The trip's legs without the tiny rides between two buses or trains: under 2 minutes, it's just a change. Picking up a Lime always counts.
-const CHANGE_MIN = 2;
+// The trip's legs without the tiny rides between two buses or trains: those are just a change. Picking up a Lime always counts.
+const CHANGE_MIN = { stop: 1.5, station: 2 }; // from one bus to another, or where a train or boat is involved
 export function mainLegs({ legs }) {
   const out = [];
   let between = [];
   for (const leg of legs) {
     if (leg.kind !== 'transit') { between.push(leg); continue; }
-    const change = out.length && out.at(-1).kind === 'transit' && !between.some((l) => l.lime) && between.reduce((n, l) => n + l.minutes, 0) < CHANGE_MIN;
+    const change = out.length && out.at(-1).kind === 'transit' && !between.some((l) => l.lime) && between.reduce((n, l) => n + l.minutes, 0) < CHANGE_MIN[[out.at(-1), leg].every((l) => l.service === 'Bus') ? 'stop' : 'station'];
     out.push(...(change ? [] : between), leg);
     between = [];
   }
