@@ -203,3 +203,12 @@ test('a hill line keeps its ends and stays short enough to draw', () => {
   assert.ok(line.length <= 161);
   assert.deepEqual([line[0], line.at(-1)], [[0, 0], [0.621, 328]]);
 });
+
+test('a street on its own, or a corner, beats a shop on that street', () => {
+  const search = makeSearch([
+    "Burger Shop\t100 25th Avenue Northeast, Seattle\tCafe\t47.61\t-122.33\t4\t", '25th Avenue Northeast\tSeattle\tStreet\t47.68\t-122.30\t5\t',
+    '25th Avenue Northeast & Northeast 55th Street\tSeattle\tCorner\t47.668\t-122.301\t1\t',
+  ].join('\n'));
+  assert.equal(search('25th ave')[0].kind, 'Street');
+  assert.equal(search('25th and 55th')[0].kind, 'Corner');
+});

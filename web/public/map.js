@@ -1,8 +1,8 @@
 // Draws our own street map on a canvas, with pan, pinch and wheel zoom.
 import { UNITS, project, unproject } from './geo.js';
-import { STREETS, INK } from './dom.js';
+import { STREETS, INK, lineColor, shortLine } from './dom.js';
 
-const C = { land: '#ffffff', water: '#a8dbea', park: '#cfe6ac', road: '#d3d6da', edge: '#b9bdc3', main: '#ffe07a', mainEdge: '#d9a900', freeway: '#ffb627', path: '#7f9cf0', foot: '#c9c4b8' };
+const C = { land: '#ffffff', water: '#cde5ee', park: '#e1eed2', road: '#e2e4e7', edge: '#d3d6da', main: '#fbf0cb', mainEdge: '#e3d6a6', freeway: '#f5dc9d', path: '#b3c3f3', foot: '#dedad1' };
 const FAR = 0.017, MIN = 0.0016, MAX = 1.6; // screen pixels to one map unit
 // Street widths in pixels at three zooms: 0.02, 0.1 and 0.5 pixels a unit
 const WIDTH = { 0: [2.6, 6, 18], 1: [2, 6, 18], 2: [1.5, 5, 16], 3: [1, 4, 14], 4: [0.4, 2.6, 12], 5: [0, 1, 6], 6: [0.5, 1.6, 4], 7: [0, 0.7, 2.5], 9: [0.8, 1.4, 2.5] };
@@ -67,7 +67,7 @@ export function createMap(box) {
     line(6, C.path);
     for (const t of [3, 2, 1, 0]) line(t, t < 3 ? C.mainEdge : C.edge, 1.4);
     line(3, '#fff'); line(2, C.main); line(1, C.main); line(0, C.freeway);
-    line(9, '#55585e');
+    line(9, '#a3a7ae');
   }
   const taken = [];
   function label(text, x, y, size, { angle = 0, color = INK, weight = 600, align = 'center' } = {}) {
@@ -111,9 +111,9 @@ export function createMap(box) {
     g.lineJoin = 'round';
     for (const l of trip.legs) {
       if (l.kind !== 'transit' || !l.line.length) continue;
-      route(l.line, 0, l.line.length - 1); // the old map sign for a railway: black with white bands
-      g.lineCap = 'butt'; g.strokeStyle = INK; g.lineWidth = 7; g.stroke();
-      g.strokeStyle = '#fff'; g.lineWidth = 3.5; g.setLineDash([9, 9]); g.stroke(); g.setLineDash([]);
+      route(l.line, 0, l.line.length - 1);
+      g.lineCap = 'round'; g.strokeStyle = '#fff'; g.lineWidth = 9; g.stroke();
+      g.strokeStyle = l.color; g.lineWidth = 5; g.stroke();
     }
     for (const l of trip.legs) {
       if (l.kind === 'transit' || !l.line.length) continue;
@@ -133,10 +133,26 @@ export function createMap(box) {
     if (from) { const x = sx(from[0]), y = sy(from[1]); g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 11, y + 8); g.lineTo(x - 11, y + 8); g.closePath(); g.fillStyle = '#ffd21f'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.lineJoin = 'miter'; g.stroke(); }
     if (to) { const x = sx(to[0]), y = sy(to[1]); g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#ffd21f'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke(); g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.stroke(); }
   }
+  function lineSigns() { // the line's number, halfway along it
+    for (const l of trip.legs) {
+      if (l.kind !== 'transit' || l.line.length < 2) continue;
+      const seen = l.line.map(([x, y]) => [sx(x), sy(y)]), long = seen.reduce((n, p, i) => n + (i ? Math.hypot(p[0] - seen[i - 1][0], p[1] - seen[i - 1][1]) : 0), 0);
+      let left = long / 2, i = 1;
+      for (; i < seen.length - 1; i++) { const d = Math.hypot(seen[i][0] - seen[i - 1][0], seen[i][1] - seen[i - 1][1]); if (d > left) break; left -= d; }
+      const [x, y] = seen[i];
+      g.font = `700 14px ${FONT}`;
+      const w = g.measureText(l.sign).width / 2 + 6;
+      if (long < w * 2 + 24 || taken.some(([a, b, c, d]) => Math.abs(x - a) < w + c && Math.abs(y - b) < 11 + d)) continue;
+      taken.push([x, y, w, 11]);
+      g.fillStyle = l.color; g.fillRect(x - w, y - 10, w * 2, 20);
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(l.sign, x, y + 1);
+    }
+  }
   // Stop names go beside, above or below the stop, wherever there's room.
   function stopNames() {
     const spots = [...ends.filter(Boolean).map(([x, y]) => [sx(x), sy(y), 14, 14]), ...trip.stops.map(({ at: [x, y] }) => [sx(x), sy(y), 8, 8])];
     taken.push(...spots);
+    lineSigns();
     const done = new Set();
     for (const { at: [ux, uy], name } of trip.stops) {
       if (done.has(name)) continue;
@@ -176,7 +192,7 @@ export function createMap(box) {
 
   function clampView() {
     scale = Math.min(MAX, Math.max(MIN, scale));
-    const [x0, y0] = project(47.85, -122.46), [x1, y1] = project(47.4, -122.1);
+    const [x0, y0] = project(47.85, -122.455), [x1, y1] = project(47.4, -122.1);
     const hold = (c, a, b, half) => (b - a < half * 2 ? (a + b) / 2 : Math.min(b - half, Math.max(a + half, c))); // stay on the map we have
     cx = hold(cx, x0, x1, W / 2 / scale); cy = hold(cy, y0, y1, H / 2 / scale);
   }
@@ -206,7 +222,7 @@ export function createMap(box) {
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); moved(); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), ...spot(e)); }, { passive: false });
   canvas.addEventListener('dblclick', (e) => zoom(2, ...spot(e)));
 
-  let framed = null;
+  let framed = null, sized = false;
   function frame(points, pad = 34, above = 58, below = 66) { // leaves room for the badge and the buttons
     if (!points.length || !W) return;
     let [w, n, e, s] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -219,6 +235,7 @@ export function createMap(box) {
     const ratio = Math.min(devicePixelRatio || 1, 2);
     [W, H] = [box.clientWidth, box.clientHeight];
     canvas.width = W * ratio; canvas.height = H * ratio;
+    if (!sized) { sized = true; scale = Math.max(scale, W / (project(47, -122.1)[0] - project(47, -122.455)[0])); clampView(); } // fill a wide screen
     if (framed) frame(framed); else redraw();
   }).observe(box);
 
@@ -234,7 +251,7 @@ export function createMap(box) {
     },
     setTrip(option) {
       trip = option && {
-        legs: option.legs.map((l) => ({ kind: l.kind, streets: l.streets, line: l.points.map((p) => project(...p)) })),
+        legs: option.legs.map((l) => ({ kind: l.kind, streets: l.streets, color: lineColor(option, l), sign: l.kind === 'transit' ? shortLine(l) : '', line: l.points.map((p) => project(...p)) })),
         stops: option.legs.filter((l) => l.kind === 'transit' && l.points.length).flatMap((l) => [{ name: l.from, at: project(...l.points[0]) }, { name: l.to, at: project(...l.points.at(-1)) }]),
       };
       if (trip) frame(framed = [...trip.legs.flatMap((l) => l.line), ...ends.filter(Boolean)]);

@@ -54,6 +54,7 @@ const clean = (s) => s.replace(/\s+/g, ' ').trim();
 const tmp = await mkdtemp(join(tmpdir(), 'linkpedal-'));
 const addresses = new Map();
 const named = [];
+const streetsAt = new Map(); // each mapped point, and the named streets that meet there
 try {
   await Promise.all([
     features(tmp, 'addresses', ['nwr/addr:housenumber'], ({ geometry, properties: t }) => {
@@ -65,6 +66,14 @@ try {
       const twin = same.find((a) => metres(a.at, at) < 300); // often mapped as both a building and a shop
       if (twin) twin.city ||= city;
       else addresses.set(name.toLowerCase(), [...same, { name, city, at }]);
+    }),
+    features(tmp, 'streets', ['w/highway=trunk,primary,secondary,tertiary,residential,unclassified,living_street,pedestrian,cycleway'], ({ geometry, properties: t }) => {
+      if (!t.name || geometry.type !== 'LineString') return;
+      for (const [lon, lat] of geometry.coordinates) {
+        const spot = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+        if (!streetsAt.has(spot)) streetsAt.set(spot, new Set());
+        streetsAt.get(spot).add(clean(t.name));
+      }
     }),
     features(tmp, 'named', ['nwr/name'], ({ geometry, properties: t }) => {
       if (!t.name || t.highway || t.public_transport === 'platform' || t.public_transport === 'stop_position') return;
@@ -121,8 +130,28 @@ for (const p of named.sort((a, b) => b.rank - a.rank)) {
   }
   rows.push([p.name, [p.street, near === city ? '' : near, city === p.name ? '' : city].filter(Boolean).join(', '), p.kind, p.at[0].toFixed(5), p.at[1].toFixed(5), p.rank, p.alias]);
 }
+// Streets on their own ("25th Ave"), and corners ("45th and Brooklyn").
+const streets = new Map(), corners = new Map();
+for (const [spot, names] of streetsAt) {
+  const at = spot.split(',').map(Number), city = cityAt(at);
+  for (const name of names) {
+    const key = `${name}|${city}`;
+    if (!streets.has(key)) streets.set(key, []);
+    streets.get(key).push(at);
+  }
+  if (names.size === 2) {
+    const name = [...names].sort().join(' & ');
+    if (!corners.has(`${name}|${city}`)) corners.set(`${name}|${city}`, [name, city, 'Corner', ...at.map((v) => v.toFixed(5)), 1, '']);
+  }
+}
+for (const [key, spots] of streets) {
+  const [name, city] = key.split('|'), mid = [0, 1].map((i) => spots.reduce((n, s) => n + s[i], 0) / spots.length);
+  const at = spots.reduce((a, b) => (metres(b, mid) < metres(a, mid) ? b : a)); // a real point on it, near its middle
+  rows.push([name, city, 'Street', ...at.map((v) => v.toFixed(5)), 5, '']);
+}
+rows.push(...corners.values());
 const places = rows.length;
 for (const { name, city, at } of [...addresses.values()].flat()) rows.push([name, city ? tidyCity(city) : cityAt(at), 'Address', at[0].toFixed(5), at[1].toFixed(5), 1, '']);
 await mkdir(join(here, 'data'), { recursive: true });
 await writeFile(join(here, 'data/places.tsv'), rows.map((r) => r.join('\t')).join('\n') + '\n');
-console.log(`${places} places and ${rows.length - places} addresses saved`);
+console.log(`${places} places, streets and corners, and ${rows.length - places} addresses saved`);

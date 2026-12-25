@@ -1,6 +1,6 @@
 import { retime, brokenTransfer, LOAD_BIKE_MIN, UNSURE_MIN } from './trip.js';
 import { project, metresPerUnit } from './geo.js';
-import { el, svg, distance, STREETS, INK } from './dom.js';
+import { el, svg, distance, lineColor, STREETS, INK } from './dom.js';
 import { whereOnRoute } from './follow.js';
 import { createMap } from './map.js';
 import { hillChart } from './hill.js';
@@ -17,7 +17,7 @@ async function post(path, body) {
   let res;
   try {
     res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
-  } catch { throw new Error('No connection. Check your signal and try again.'); }
+  } catch { throw new Error('This page can’t reach LinkPedal. Check your connection, and that npm start is still running.'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.problem ?? 'Something went wrong. Try again.');
   return data;
@@ -74,12 +74,13 @@ function picker(id) {
     active = -1;
     if (places.length && first) highlight(0);
   }
-  async function find() {
+  async function find(e, takeFirst) {
     const turn = ++asked, text = input.value.trim();
     if (text.length < 2) return show(saved.read('recent', []), false);
     try {
       const found = (await post('/api/search', { text, near: chosen[other] && at(chosen[other]) })).places;
       if (turn !== asked) return; // a newer search is on its way
+      if (takeFirst && found.length) return pick(found[0]);
       show(found, true);
       note(found.length ? '' : `Nothing called “${text}” around Seattle. Try the street address.`);
     } catch (error) { if (turn === asked) note(error.message); }
@@ -88,6 +89,7 @@ function picker(id) {
   input.addEventListener('focus', () => { input.select(); if (!input.value) show(saved.read('recent', []), false); });
   input.addEventListener('blur', close);
   input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !chosen[id] && input.value.trim() && active < 0) { e.preventDefault(); clearTimeout(timer); find(null, true); return; } // Enter always searches
     if (list.hidden) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); highlight((active + (e.key === 'ArrowDown' ? 1 : -1) + places.length) % places.length); }
     else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(places[active]); }
@@ -298,7 +300,7 @@ function cueSheet(o) {
   const rows = [];
   for (const l of worthShowing(o)) {
     if (l.kind === 'transit') {
-      rows.push(el('tr', { class: 'aboard' }, el('td', {}, short(l.departAt)), el('td', { colspan: 2 }, el('b', {}, `${lineName(l)}${l.toward ? ` to ${l.toward}` : ''}`),
+      rows.push(el('tr', { class: 'aboard', style: `--line:${lineColor(o, l)}` }, el('td', {}, short(l.departAt)), el('td', { colspan: 2 }, el('b', {}, `${lineName(l)}${l.toward ? ` to ${l.toward}` : ''}`),
         el('p', {}, `Board at ${l.from}`), el('p', {}, `Off at ${l.to}, ${time(l.arriveAt)}`))));
       continue;
     }
@@ -331,8 +333,10 @@ function streetKey(o) {
   let loose = 0;
   for (const l of o.legs) for (const r of l.streets ?? []) { sums.set(r.kind, (sums.get(r.kind) ?? 0) + r.miles); if (!r.paved) loose += r.miles; }
   const sample = (color, width, dash) => svg('svg', { viewBox: '0 0 34 12', 'aria-hidden': 'true' }, svg('line', { x1: 0, x2: 34, y1: 6, y2: 6, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }));
-  return el('ul', { class: 'key' }, ...Object.entries(STREETS).filter(([k]) => sums.get(k) > 0.03).map(([k, s]) => el('li', {}, sample(s.color, s.width), el('b', {}, distance(sums.get(k))), s.label)),
-    loose > 0.03 && el('li', {}, sample(INK, 5, '5 4'), el('b', {}, distance(loose)), 'of that isn’t paved'));
+  const some = (k) => sums.get(k) ?? 0, lanes = some('path') + some('lane');
+  const brief = [[lanes, 'bike lane'], [some('calm'), 'quiet'], [some('busy'), 'busy road'], [loose, 'unpaved']].filter(([n]) => n > 0.03).map(([n, what]) => `${distance(n)} ${what}`).join(', ');
+  return el('details', { class: 'key' }, el('summary', {}, brief || 'Street types'), el('ul', {}, ...Object.entries(STREETS).filter(([k]) => sums.get(k) > 0.03).map(([k, s]) => el('li', {}, sample(s.color, s.width), el('b', {}, distance(sums.get(k))), s.label)),
+    loose > 0.03 && el('li', {}, sample(INK, 5, '5 4'), el('b', {}, distance(loose)), 'of that isn’t paved')));
 }
 function drawHill() {
   const o = trip.shown;
@@ -355,11 +359,13 @@ function draw() {
     streetKey(o),
     next && el('p', { class: 'alert' }, el('b', {}, 'If you miss it: '), next),
     el('h2', {}, 'Every way there'), ways(o),
-    el('h2', {}, 'Turn by turn'), cueSheet(o),
+    el('details', { class: 'turns' }, el('summary', {}, 'Turn by turn'), cueSheet(o)),
     first && el('p', { class: 'credit' }, `The leave time includes ${LOAD_BIKE_MIN + (first.live ? 0 : UNSURE_MIN)} min to get your bike on board.`),
     el('button', { type: 'button', class: 'again', onclick: planAgain }, 'Plan again'),
   ];
+  const open = [...$('answer').querySelectorAll('details[open]')].map((d) => d.className);
   $('answer').replaceChildren(...parts.filter(Boolean));
+  for (const d of $('answer').querySelectorAll('details')) d.open = open.includes(d.className);
   drawHill(); tick();
 }
 

@@ -54,7 +54,7 @@ npm start
 The page only answers on your own computer by default. "Use my location" needs localhost or HTTPS. Searches and locations are not logged or stored on the server.
 
 ## What it does
-- Search by place, address, city or initials. Typos are fine. It uses OpenStreetMap data on your own computer.
+- Search by place, address, street, corner, city or initials. Typos are fine. It uses OpenStreetMap data on your own computer.
 - Your bike or an e-bike, and any mix of Train (Link, Sounder, streetcars), Bus and Boat (King County Water Taxi).
 - A street map drawn from the same data, with no outside map service.
 - Each block of a ride is graded: bike path or protected lane, painted lane, quiet street, busy road, or footpath. Dots mean it isn't paved.

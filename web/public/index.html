@@ -28,30 +28,32 @@
         <div class="end">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 21 19H3Z"/></svg>
           <label for="from">From</label>
-          <input id="from" type="text" placeholder="Address" role="combobox" aria-expanded="false" aria-controls="from-list" aria-autocomplete="list" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+          <input id="from" type="text" placeholder="From" role="combobox" aria-expanded="false" aria-controls="from-list" aria-autocomplete="list" autocapitalize="off" spellcheck="false" enterkeyhint="search">
           <button type="button" id="locate">Use my location</button>
           <ul id="from-list" role="listbox" aria-label="Places to start from" hidden></ul>
         </div>
         <div class="end">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
           <label for="to">To</label>
-          <input id="to" type="text" placeholder="Place or address" role="combobox" aria-expanded="false" aria-controls="to-list" aria-autocomplete="list" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+          <input id="to" type="text" placeholder="To" role="combobox" aria-expanded="false" aria-controls="to-list" aria-autocomplete="list" autocapitalize="off" spellcheck="false" enterkeyhint="search">
           <ul id="to-list" role="listbox" aria-label="Places to go" hidden></ul>
         </div>
         <button type="button" id="swap" aria-label="Swap start and end"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M3.5 9.5 8 5l4.5 4.5M16 4v15M11.5 14.5 16 19l4.5-4.5"/></svg></button>
       </div>
       <p id="form-note" role="alert"></p>
-      <fieldset><legend>Riding</legend>
+      <div class="options">
+      <fieldset><legend class="visually-hidden">Riding</legend>
         <label><input type="radio" name="bike" value="bike" checked><span>My bike</span></label>
         <label><input type="radio" name="bike" value="ebike"><span>E-bike</span></label>
       </fieldset>
-      <fieldset><legend>Taking</legend>
+      <fieldset><legend class="visually-hidden">Taking</legend>
         <label title="Link light rail, Sounder and streetcars"><input type="checkbox" name="transit" value="train" checked><span>Train</span></label>
         <label><input type="checkbox" name="transit" value="bus" checked><span>Bus</span></label>
         <label title="King County Water Taxi"><input type="checkbox" name="transit" value="boat" checked><span>Boat</span></label>
       </fieldset>
+      </div>
       <div class="when">
-        <label for="when">Time</label>
+        <label class="visually-hidden" for="when">When</label>
         <select id="when"><option value="now">Leave now</option><option value="depart">Leave at</option><option value="arrive">Arrive by</option></select>
         <label class="visually-hidden" for="time">Date and time</label>
         <input id="time" type="datetime-local" hidden>
