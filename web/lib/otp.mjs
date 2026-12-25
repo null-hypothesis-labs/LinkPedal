@@ -2,7 +2,6 @@
 import { setTimes } from '../public/trip.js';
 import { decodeLine } from '../public/geo.js';
 
-const MOST_RIDES = 2; // the engine’s “maximumTransfers” counts rides, so 2 means one transfer
 const SINGLE_REACH = 30; // minutes of riding to or from the stop when there is no transfer
 const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
   bike: 'bikePreferences:{speed:4.47,optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0.3,safety:0.3}}',
@@ -41,9 +40,9 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     return Boolean(leg.realtime && time && now - time <= staleMs);
   };
 
-  async function trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, direct = false }, feeds, now) {
+  async function trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, transfers = 1 }, feeds, now) {
     const modes = transit.flatMap((k) => TRANSIT[k]).map((m) => `{transportMode:${m}}`).join(',');
-    const most = direct ? 1 : MOST_RIDES;
+    const most = transfers + 1; // the engine’s “maximumTransfers” counts rides, so 2 means one transfer
     const search = (name, rides, reach, start = 'bicycle', end = start) => `${name}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
       arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},maximumTransfers:${rides},boardSlackDefault:120,
       ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:${start},duration:"PT${reach}M"}],

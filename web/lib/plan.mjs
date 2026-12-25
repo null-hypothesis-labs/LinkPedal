@@ -13,8 +13,8 @@ const WHY_NONE = {
 };
 
 // when: { mode: 'now' | 'depart' | 'arrive', at: epochMs }
-// bike: 'bike' | 'ebike' | 'lime'. transit: any of 'train', 'bus', 'boat'; empty means riding only. direct: no transfers.
-export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'], direct = false }, { otp, feedTimes, streets }, now = Date.now()) {
+// bike: 'bike' | 'ebike' | 'lime'. transit: any of 'train', 'bus', 'boat'; empty means riding only. transfers: the most allowed, 0 to 2.
+export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'], transfers = 1 }, { otp, feedTimes, streets }, now = Date.now()) {
   if (!inArea(from) || !inArea(to)) return { problem: 'This planner covers Seattle and nearby cities only. One end of this trip is outside that area.' };
   if (apartM(from, to) < 100) return { problem: 'You’re already there. The start and end are less than 100 yards apart.' };
 
@@ -26,8 +26,10 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   const usable = (o) => (bike !== 'lime' || o.legs.every((l) => l.kind !== 'walk' || l.minutes <= 20)) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
   const search = async (windowMin, rideMin) => {
     if (!transit.length) return { options: [], errors: [] };
-    const r = await otp.trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, direct }, feeds, now);
-    return { ...r, options: r.options.filter(usable) };
+    // Allowed two transfers, the engine can leave out a near-equal trip with one, so ask for those too.
+    const limits = transfers === 2 ? [2, 1] : [transfers];
+    const all = await Promise.all(limits.map((n) => otp.trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, transfers: n }, feeds, now)));
+    return { ...all[0], options: all.flatMap((r) => r.options).filter(usable) };
   };
   const [ride, near] = await Promise.all([otp.ride({ from, to, at, bike }), search(60, 15)]);
   const found = near.options.length || !transit.length ? near : await search(300, 30); // a longer ride to the stop, or a long wait at night
@@ -53,7 +55,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   const lime = bike !== 'lime' ? null : !kept.some((o) => o.legs.some((l) => l.lime)) ? NO_LIME : when.mode === 'now' ? null : 'Limes move around. This uses where they are now.';
   return {
     best, others, ride: whole, bestIsRide: best === whole, plannedAt: now,
-    note: lime ?? (!transit.length ? null : found.options.length ? (best === whole && !others.length ? `No ${WORDS(transit)} helps on this trip.` : null) : WHY_NONE[found.errors[0]] ?? `No ${WORDS(transit)} fits this trip in the next 5 hours.`),
+    note: lime ?? (!transit.length ? null : found.options.length ? (best === whole && !others.length ? `No ${WORDS(transit)} helps on this trip.` : null) : WHY_NONE[found.errors[0]] ?? `No ${WORDS(transit)} fits this trip in the next 5 hours${transfers ? '' : ' without a transfer'}.`),
   };
 }
 

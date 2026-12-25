@@ -55,7 +55,7 @@ The page only answers on your own computer by default. "Use my location" needs l
 
 ## What it does
 - Search by place, address, street, corner, city or initials. Typos are fine. It uses OpenStreetMap data on your own computer.
-- Your bike, an e-bike or a Lime, and any mix of Train (Link, Sounder, streetcars), Bus and Boat (King County Water Taxi), with or without transfers.
+- Your bike, an e-bike or a Lime, and any mix of Train (Link, Sounder, streetcars), Bus and Boat (King County Water Taxi), with at most 0, 1 or 2 transfers.
 - Lime (first version): walks you to a bike or scooter that is there now, keeps to Lime's no-riding and no-parking areas, and leaves it before you board, since shared bikes aren't allowed on trains and buses. It doesn't know prices, slow areas, or whether one will still be there.
 - A street map drawn from the same data, with no outside map service.
 - Each block of a ride is graded: bike lane or path, quiet, or busy. Dark green is a bike lane or path, light green a quiet street, red a busy road, and a brown band means it isn't paved. Buses are yellow, trains blue.
@@ -69,7 +69,7 @@ The page only answers on your own computer by default. "Use my location" needs l
 - Times are weighed by how they feel: riding and waiting count 1.5 times, and each 100 ft of climbing adds 3 minutes. These are starting values, not tested with riders yet.
 - An e-bike or a Lime counts riding 1.2 times and 100 ft of climbing as half a minute. A hill alone is no reason to board, and nothing over one and a half times as long as riding is offered.
 - The engine slows an e-bike on hills almost like a bike with no motor, so 2 minutes come off for each 100 ft, down to an average of 12 mph. This is an estimate, not yet checked against real rides.
-- At most one transfer. With a transfer, stops are up to 15 minutes' ride away, or 30 when there is nothing closer. Without one, up to 30.
+- At most one transfer, unless you pick 0 or 2. A second one is only offered if it saves 5 minutes, 100 ft of climbing or 15 minutes of riding, next to every trip with fewer. With a transfer, stops are up to 15 minutes' ride away, or 30 when there is nothing closer. Without one, up to 30.
 - A train, bus or boat is only offered if it saves 5 minutes, 100 ft of climbing or 15 minutes of riding, next to riding all the way and next to the top pick. On a hop of under 5 minutes, saving riding alone isn't enough. A trip with a transfer is dropped if either ride is under 3 minutes.
 - "Leave in" includes 1 minute to get from the street to the platform or stop.
 - "Live" shows only when the agency's data is 90 seconds old or less.

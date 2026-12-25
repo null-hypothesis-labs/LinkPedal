@@ -129,12 +129,12 @@ $('locate').addEventListener('click', async () => {
 });
 
 const form = $('form');
-const choices = () => ({ bike: form.elements.bike.value, transit: [...form.querySelectorAll('[name=transit]:checked')].map((i) => i.value), direct: form.elements.direct.checked });
+const choices = () => ({ bike: form.elements.bike.value, transit: [...form.querySelectorAll('[name=transit]:checked')].map((i) => i.value), transfers: Number(form.elements.transfers.value) });
 {
   const last = saved.read('choices', null);
   if (last) {
     form.elements.bike.value = last.bike;
-    form.elements.direct.checked = Boolean(last.direct);
+    form.elements.transfers.value = last.transfers ?? 1;
     for (const i of form.querySelectorAll('[name=transit]')) i.checked = last.transit.includes(i.value);
   }
 }
@@ -153,12 +153,12 @@ function showWhen() {
 showWhen(); // the browser may bring back an earlier choice
 form.addEventListener('change', (e) => {
   if (e.target.name === 'when') showWhen();
-  if (e.target.name === 'bike' || (e.target.name === 'when' && e.target.value === 'now')) openFilter(null);
-  if (['bike', 'transit', 'direct'].includes(e.target.name)) { saved.write('choices', choices()); setScene(choices()); }
+  if (['bike', 'transfers'].includes(e.target.name) || (e.target.name === 'when' && e.target.value === 'now')) openFilter(null);
+  if (['bike', 'transit', 'transfers'].includes(e.target.name)) { saved.write('choices', choices()); setScene(choices()); }
   if (!e.target.closest('.ends')) { nameFilters(); replan(); }
 });
 
-// The choices sit behind three buttons, each showing what's picked.
+// The choices sit behind buttons, each showing what's picked. Transfers only show on the results page.
 const FILTERS = [...$('filters').children];
 function openFilter(button) {
   for (const b of FILTERS) {
@@ -169,12 +169,13 @@ function openFilter(button) {
 }
 for (const b of FILTERS) b.addEventListener('click', () => openFilter(b));
 function nameFilters() {
-  const { bike, transit, direct } = choices(), mode = form.elements.when.value;
-  const rides = transit.length === 3 && !direct ? 'all transit' : transit.join(', ') + (direct && transit.length ? ', direct' : '');
+  const { bike, transit, transfers } = choices(), mode = form.elements.when.value;
+  const rides = transit.length === 3 ? 'all transit' : transit.join(', ');
   const [, month, date] = $('date').value.split('-').map(Number), [hour, minute] = $('time').value.split(':');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(Date.now()) === $('date').value;
   const when = `${mode === 'arrive' ? 'By ' : ''}${today ? '' : `${month}/${date}, `}${hour % 12 || 12}${minute === '00' && !today ? '' : `:${minute}`} ${hour < 12 ? 'AM' : 'PM'}`;
-  const names = [{ bike: 'My bike', ebike: 'E-bike', lime: 'Lime' }[bike], rides ? rides[0].toUpperCase() + rides.slice(1) : 'No transit', mode === 'now' ? 'Now' : when];
+  const names = [{ bike: 'My bike', ebike: 'E-bike', lime: 'Lime' }[bike], rides ? rides[0].toUpperCase() + rides.slice(1) : 'No transit', ['No transfers', '1 transfer', '2 transfers'][transfers], mode === 'now' ? 'Now' : when];
+  FILTERS[2].hidden = !transit.length;
   FILTERS.forEach((b, i) => b.replaceChildren(el('span', {}, names[i]), svg('svg', { viewBox: '0 0 14 14', 'aria-hidden': 'true' }, svg('path', { d: 'M2.5 5 7 9.5 11.5 5' }))));
 }
 nameFilters();
@@ -346,8 +347,8 @@ async function planAgain(e) {
   let { from } = trip;
   if (from.mine) { try { from = await locate(); } catch { /* use the last known spot */ } }
   chosen.from = from;
-  const { to, when, bike, transit, direct } = trip;
-  await findTrip({ from, to, when, bike, transit, direct });
+  const { to, when, bike, transit, transfers } = trip;
+  await findTrip({ from, to, when, bike, transit, transfers });
 }
 
 // Rally "tulip" signs: come in at the dot, go out at the arrow.
@@ -587,9 +588,9 @@ async function reroute() {
   going.rerouted = Date.now();
   const had = shown(), lines = (o) => o.legs.filter((l) => l.kind === 'transit').map((l) => l.line).join('|');
   const from = { name: 'My location', detail: '', kind: '', ...going.spot, mine: true };
-  const { to, bike, transit, direct } = trip;
+  const { to, bike, transit, transfers } = trip;
   try {
-    const result = await post('/api/plan', { from: at(from), to: at(to), when: { mode: 'now' }, bike, transit, direct });
+    const result = await post('/api/plan', { from: at(from), to: at(to), when: { mode: 'now' }, bike, transit, transfers });
     if (!going || result.problem) return;
     const ways = waysOf(result), same = ways.findIndex((o) => lines(o) === lines(had));
     trip = { ...trip, from, when: { mode: 'now' }, result, ways, updatedAt: result.plannedAt };

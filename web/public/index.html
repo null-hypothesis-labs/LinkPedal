@@ -62,6 +62,7 @@
       <div id="filters" role="group" aria-label="Change this trip">
         <button type="button" aria-expanded="false" aria-controls="riding"></button>
         <button type="button" aria-expanded="false" aria-controls="taking"></button>
+        <button type="button" aria-expanded="false" aria-controls="changing" class="later-only"></button>
         <button type="button" aria-expanded="false" aria-controls="leaving"></button>
       </div>
       <fieldset id="riding"><legend class="visually-hidden">Riding</legend>
@@ -73,7 +74,11 @@
         <label title="Link light rail, Sounder and streetcars"><input type="checkbox" name="transit" value="train" checked><span>Train<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
         <label><input type="checkbox" name="transit" value="bus" checked><span>Bus<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
         <label title="King County Water Taxi"><input type="checkbox" name="transit" value="boat" checked><span>Boat<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
-        <label class="later-only"><input type="checkbox" name="direct"><span>No transfers<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
+      </fieldset>
+      <fieldset id="changing" class="later-only"><legend class="visually-hidden">Most transfers</legend>
+        <label><input type="radio" name="transfers" value="0"><span>None</span></label>
+        <label><input type="radio" name="transfers" value="1" checked><span>1 at most</span></label>
+        <label><input type="radio" name="transfers" value="2"><span>2 at most</span></label>
       </fieldset>
       <fieldset id="leaving"><legend class="visually-hidden">When</legend>
         <label><input type="radio" name="when" value="now" checked><span>Now</span></label>

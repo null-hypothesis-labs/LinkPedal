@@ -42,7 +42,9 @@ export function choose(transit, ride, liveMatters = false, weights = BALANCED) {
     else groups.get(key).next ??= laterThan(groups.get(key), o);
   }
   const firsts = [...groups.values()];
-  const eligible = firsts.filter((o) => worthBoarding(o, ride, weights));
+  const eligible = firsts.filter((o) => worthBoarding(o, ride, weights))
+    // A second transfer means loading the bike a third time, so it has to help next to every trip with fewer.
+    .filter((o, _, list) => o.transfers < 2 || list.every((p) => p.transfers >= o.transfers || helps(o, p, weights)));
   const all = ride ? [...eligible, ride] : eligible;
   const fair = all.filter((o) => !all.some((p) => p !== o && beats(p, o)));
   if (!fair.length) return { best: null, others: [] };

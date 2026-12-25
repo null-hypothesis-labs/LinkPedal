@@ -97,6 +97,13 @@ test('a bus that saves no real time, climbing or riding is not offered', () => {
   assert.deepEqual(choose([fast, slower], option({ ride: 30, climb: 256 })), { best: fast, others: [] }, 'better than riding, but not than the train');
 });
 
+test('a second transfer has to earn its place', () => {
+  const one = option({ ride: 10, onBoard: 50, stop: 'A', transfers: 1 });
+  const two = (onBoard) => option({ ride: 9, onBoard, stop: 'B', transfers: 2 });
+  assert.equal(choose([one, two(49)], null).best, one);
+  assert.equal(choose([one, two(25)], null).best.transfers, 2);
+});
+
 test('a trip with a transfer drops out when one ride is under 3 minutes', () => {
   const o = option({ ride: 20, onBoard: 10, climb: 50 });
   const withHop = (minutes) => ({ ...o, transfers: 1, legs: [train(0, minutes), ...o.legs] });
@@ -276,7 +283,7 @@ test('Lime searches both kinds, keeps rides near a Lime, and can leave out trans
   const { option: found } = await otp.ride({ from: place, to: place, at: T, bike: 'lime' });
   assert.deepEqual(found.legs.map((l) => [l.kind, l.lime]), [['walk', undefined], ['bike', 'scooter']]);
   asked.length = 0;
-  await otp.trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'lime', transit: ['bus'], direct: true }, {}, T);
+  await otp.trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'lime', transit: ['bus'], transfers: 0 }, {}, T);
   assert.equal(asked.length, 4);
   assert.ok(asked.every((q) => q.includes('maximumTransfers:1')) && asked.some((q) => q.includes('egressMode:foot')));
 });

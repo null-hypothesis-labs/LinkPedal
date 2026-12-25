@@ -88,7 +88,7 @@ fieldset [type=checkbox]:not(:checked) + span svg { display: none; }
 #go:disabled { cursor: progress; }
 
 /* The same search on the results page: back, the two places, and one row of filters */
-:is(fieldset:not(.open), #leaving:not(.open) + #later), body:not(.home) :is(#home h1, #scene, #go), .home .later-only { display: none; }
+:is(fieldset:not(.open), #leaving:not(.open) + #later), body:not(.home) :is(#home h1, #scene, #go), .home #home .later-only, #filters [hidden] { display: none; }
 body:not(.home) form { grid-template-columns: 40px minmax(0, 1fr); gap: 8px 4px; padding: calc(10px + env(safe-area-inset-top)) 16px 12px 8px; }
 body:not(.home) form > * { grid-column: 1 / -1; margin-left: 8px; }
 body:not(.home) .ends { grid-column: 2; gap: 4px; margin: 0; }
@@ -98,11 +98,11 @@ body:not(.home) #swap { top: 24px; right: 6px; width: 44px; height: 44px; }
 body:not(.home) #locate { right: 52px; }
 body:not(.home) #back { grid-column: 1; margin: 0; display: grid; place-items: center; height: 44px; padding: 0; background: none; border: 0; }
 #back svg, #trip-head svg { width: 24px; height: 24px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-#filters { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+#filters { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .home #filters { gap: 8px; }
 .home #filters button { flex: 1 1 auto; justify-content: center; gap: 6px; height: 48px; background: var(--box); border-color: transparent; border-radius: var(--round); font-size: 16px; }
 .home #filters [aria-expanded=true] { background: var(--paper); border-color: var(--ink); }
-#filters button { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 9px; background: var(--paper); border: 1.5px solid #c4c8ce; border-radius: 22px; font-size: 14px; font-weight: 600; }
+#filters button { flex: none; display: flex; align-items: center; gap: 3px; height: 44px; padding: 0 7px; background: var(--paper); border: 1.5px solid #c4c8ce; border-radius: 22px; font-size: 14px; font-weight: 600; }
 #filters span { white-space: nowrap; }
 #filters [aria-expanded=true] { border-color: var(--ink); box-shadow: inset 0 0 0 .5px var(--ink); }
 #filters svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
