@@ -220,7 +220,8 @@ const shown = () => (trip && trip.open !== null ? trip.ways[trip.open] : null);
 let ticking, refreshing;
 const hills = new Map(); // the hills skipped, by station pair
 
-const waysOf = (result) => [result.best, ...result.others, result.ride].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
+// The pick comes first, then the rest from best to worst.
+const waysOf = (result) => [result.best, ...[...result.others, result.ride].filter(Boolean).sort((a, b) => a.effort - b.effort)].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
 let asking = 0;
 async function findTrip(ask) {
   const turn = ++asking, stay = onResults();
@@ -270,7 +271,7 @@ $('back').addEventListener('click', () => {
 function show(i) {
   trip.open = i; trip.steps = false; trip.trouble = null;
   const o = shown();
-  draw(); map.setTrip(o, trip.ways);
+  draw(); map.setTrip(o, trip.ways); map.setRacks(o ? racksFor(o) : []);
   if (o) getHills(o);
 }
 // The steps of one way have their own page, so the list stays short. The browser's back button closes it too.
@@ -292,6 +293,8 @@ function toggle(i) {
   $(`way-${i}`).scrollIntoView({ block: 'nearest' });
 }
 
+// Racks near the end, when the trip arrives with the rider's own bike.
+const racksFor = (o) => (o.legs.some((l) => l.kind === 'bike' && !l.lime) ? trip.result.racks ?? [] : []);
 const isRide = (o) => !o.legs.some((l) => l.kind === 'transit');
 const leavingNow = () => trip.when.mode === 'now';
 const placeName = (name) => (name === 'Origin' ? trip.from.name : name === 'Destination' ? trip.to.name : name);
@@ -401,7 +404,9 @@ function stepList(o) {
       const end = i === steps.length - 1;
       return el('li', { class: 'stop', style: `--above:${color(steps[i - 1])};--below:${color(steps[i + 1])}` },
         el('span', { id: i === 0 ? 'starts' : end && 'ends', class: `at${s.leg?.live ? ' live' : ''}` }, short(s.at)), el('i', {}),
-        el('div', {}, el('b', {}, placeName(s.name)), s.leaves && el('p', {}, s.stay ? `Stay on, it becomes ${lineName(steps[i + 1].leg)}` : `Change ${s.changeAt ? `at ${s.changeAt}` : 'here'}, leaves ${short(s.leaves)}`)));
+        el('div', {}, el('b', {}, placeName(s.name)), s.leaves && el('p', {}, s.stay ? `Stay on, it becomes ${lineName(steps[i + 1].leg)}` : `Change ${s.changeAt ? `at ${s.changeAt}` : 'here'}, leaves ${short(s.leaves)}`),
+          end && racksFor(o).slice(0, 1).map((r) => el('button', { type: 'button', class: 'rack', onclick: () => { map.showSpot([r.lat, r.lon]); scrollTo({ top: 0, behavior: 'smooth' }); } },
+            `Bike racks ${r.metres < 15 ? 'at the door' : `${distance(r.metres / 1609.34)} away`}${r.spaces ? `, room for ${r.spaces}` : ''}`))));
     }
     const { leg } = s, time = duration(leg.minutes), row = (icon, ...inside) => el('li', { class: s.kind, style: `--above:${color(s)};--below:${color(s)}` }, el('span', { class: 'signs' }, icon), el('i', {}), el('div', {}, ...inside));
     if (s.kind !== 'transit') {

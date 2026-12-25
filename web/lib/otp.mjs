@@ -2,21 +2,30 @@
 import { setTimes } from '../public/trip.js';
 import { decodeLine } from '../public/geo.js';
 import { LONGEST_WALK } from './walks.mjs';
+import { minuteOfDay } from './time.mjs';
 
 const SINGLE_REACH = 30; // minutes of riding to or from the stop when there is no transfer
 const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
-  bike: 'bikePreferences:{speed:4.47,optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0.3,safety:0.3}}',
-  ebike: 'bikePreferences:{speed:6.7,optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0,safety:0.6}}',
+  bike: ['4.47', 'triangle,triangleFactors:{time:0.4,slope:0.3,safety:0.3}'],
+  ebike: ['6.7', 'triangle,triangleFactors:{time:0.4,slope:0,safety:0.6}'],
 };
 BIKES.lime = BIKES.ebike;
+// The Ballard Locks let people walk a bike across from 7 am to 9 pm. The engine doesn't know the hours. But it only walks a bike that far
+// when asked the older way, which follows engine/router-config.json. So near closing time and at night we ask the newer way, and it goes around.
+const LOCKS = { from: 7 * 60, to: 20.5 * 60 };
+export function howToRide(bike, at) {
+  const [speed, way] = BIKES[bike], minute = minuteOfDay(at);
+  return minute >= LOCKS.from && minute < LOCKS.to ? `bikeSpeed:${speed},bicycleOptimisationMethod:${way}` : `bikePreferences:{speed:${speed},optimisationMethod:${way}}`;
+}
 // A Lime is picked up on the street and left before boarding. The engine keeps to Lime's no-riding and no-parking areas.
 // Scooters come in as bikes named “scooter”, see engine/start.sh.
 const LIME = 'bike_rental';
 const LIME_REACH = 20; // minutes to or from a stop, by the engine's clock. It overstates hills, so this is about 15 on a hilly ride.
-// The engine slows an e-bike on hills almost like a bike with no motor: measured on 48 rides, about 3 minutes for each 100 ft.
-// A 450 watt rider and motor would lose about half a minute, so 2 come off. No ride averages over 12 mph.
-const MOTOR = { minPer100Ft: 2, mph: 12 };
-export const motorMinutes = (minutes, miles, climbFt) => Math.min(minutes, Math.max(minutes - (MOTOR.minPer100Ft * climbFt) / 100, (miles / MOTOR.mph) * 60));
+// The engine makes hills too slow: it adds about 4.6 minutes for each 100 ft on a bike, and 3 on an e-bike (measured on 68 and 48 rides).
+// Google Maps adds about 1.5 on the same Seattle hills, and a rider at a steady 200 watts needs about 2. So part of it comes off:
+// 2.6 on a bike, 2 on an e-bike. No ride averages over 12 mph.
+const HILLS = { bike: 2.6, ebike: 2, lime: 2 }, FASTEST_MPH = 12;
+export const rideMinutes = (minutes, miles, climbFt, bike = 'bike') => Math.min(minutes, Math.max(minutes - (HILLS[bike] * climbFt) / 100, (miles / FASTEST_MPH) * 60));
 // What riders can switch off, and what each covers. Seattle has no subway; Link is light rail.
 const TRANSIT = { train: ['rail', 'tram', 'metro'], bus: ['bus'], boat: ['water'] };
 const STOPS = 'intermediateEstimatedCalls{expectedArrivalTime quay{name latitude longitude}}';
@@ -67,7 +76,7 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     const limits = [transfers + 1, 3, 2].filter((n, i) => i === 0 || n < transfers + 1);
     const search = (name, rides, reach, start = 'bicycle', end = start) => `${name}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
       arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},${rides === Infinity ? '' : `maximumTransfers:${rides},`}boardSlackDefault:120,transferSlack:0,itineraryFilters:{debug:listAll},
-      ${BIKES[bike]},maxAccessEgressDurationForMode:[${[...new Set([start, end])].map((mode) => `{streetMode:${mode},duration:"PT${mode === 'foot' ? LONGEST_WALK : mode === LIME ? Math.max(reach, LIME_REACH) : reach}M"}`)}],
+      ${howToRide(bike, at)},maxAccessEgressDurationForMode:[${[...new Set([start, end])].map((mode) => `{streetMode:${mode},duration:"PT${mode === 'foot' ? LONGEST_WALK : mode === LIME ? Math.max(reach, LIME_REACH) : reach}M"}`)}],
       modes:{accessMode:${start},egressMode:${end},transportModes:[${modes}]})
       {routingErrors{code} tripPatterns{systemNotices{tag} legs{${LEG}}}}`;
     // Of trips on the same bus, the engine keeps only the one that is easiest by its own count, so getting off a stop earlier would never show. It lists all, and we choose.
@@ -83,7 +92,7 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
   }
   async function ride({ from, to, at, bike }) {
     const search = (mode) => `${mode}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      ${BIKES[bike]},modes:{directMode:${mode}}){routingErrors{code} tripPatterns{legs{${LEG}}}}`;
+      ${howToRide(bike, at)},modes:{directMode:${mode}}){routingErrors{code} tripPatterns{legs{${LEG}}}}`;
     const found = Object.values(await ask(`{${search(bike === 'lime' ? LIME : 'bicycle')}}`));
     const ways = found.flatMap((t) => t.tripPatterns.slice(0, 1)).map((p) => toOption(p, () => false, bike))
       .filter((o) => bike !== 'lime' || (o.legs.some((l) => l.lime) && onFoot(o) <= LONGEST_WALK)).sort((a, b) => a.minutes - b.minutes);
@@ -115,7 +124,7 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
   async function ways({ from, to, at, bike }) {
     const modes = bike === 'lime' ? [LIME, 'foot'] : ['bicycle'];
     const found = await ask(`{${modes.map((mode) => `${mode}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      ${BIKES[bike]},modes:{directMode:${mode}}){tripPatterns{legs{${LEG}}}}`).join(' ')}}`);
+      ${howToRide(bike, at)},modes:{directMode:${mode}}){tripPatterns{legs{${LEG}}}}`).join(' ')}}`);
     return Object.values(found).flatMap((t) => t.tripPatterns.slice(0, 1)).map((p) => p.legs.map((l) => toLeg(l, () => false, bike)));
   }
   async function refresh(ids, feeds, now) {
@@ -173,7 +182,7 @@ function toLeg(l, isLive, bike = 'bike') {
   const riding = l.mode === 'bicycle', miles = l.distance / 1609.34, climbFt = climbFeet(l.elevationProfile);
   return {
     kind: riding ? 'bike' : 'walk', lime: l.rentedBike ? (l.fromPlace.name === 'scooter' ? 'scooter' : 'bike') : undefined, from: l.fromPlace.name, to: l.toPlace.name,
-    minutes: riding && bike !== 'bike' ? motorMinutes(minutes, miles, climbFt) : minutes, miles, climbFt, dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
+    minutes: riding ? rideMinutes(minutes, miles, climbFt, bike) : minutes, miles, climbFt, dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
     points, hill: hillLine(l.elevationProfile),
   };
 }

@@ -13,7 +13,7 @@ const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 
 const minutes = (legs, kinds = ['bike', 'walk']) => legs.reduce((n, l) => n + (kinds.includes(l.kind) ? l.minutes : 0), 0);
 const effort = (legs, w) => legs.reduce((n, l) => n + (l.kind === 'bike' ? w.ride * l.minutes + (w.climbPer100Ft * l.climbFt) / 100 : w.wait * l.minutes), 0);
 
-// Gives back the trip with better stops, or the same trip. usable: is a trip one we would offer?
+// Gives back the trip with better stops, or the same trip. usable: is a trip one we would offer, instead of the one we have?
 export async function bestStops(trip, { from, to, at, bike, weights = BALANCED, usable = () => true }, { otp, feeds, now }) {
   const extra = bike === 'lime' ? 0 : EXTRA;
   for (const end of ['off', 'on']) {
@@ -42,7 +42,7 @@ export async function bestStops(trip, { from, to, at, bike, weights = BALANCED, 
     for (const { s, way } of ways.filter(fits).sort((a, b) => a.cost - b.cost)) {
       const hop = await otp.hop(leg, end === 'off' ? { off: s } : { on: s }, feeds, now);
       const next = hop && otp.sumUp(end === 'off' ? [...trip.legs.slice(0, i), hop, ...way] : [...way, hop, ...trip.legs.slice(i + 1)]);
-      if (!next || !usable(next)) continue;
+      if (!next || !usable(next, trip)) continue;
       // The one after this passes the new stop about as much earlier or later as this one does.
       const later = trip.next ?? trip.nextAbout;
       if (later) next.nextAbout = { ...later, departAt: later.departAt + (end === 'on' ? hop.departAt - leg.departAt : 0) };

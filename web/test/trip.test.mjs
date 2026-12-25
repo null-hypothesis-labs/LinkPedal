@@ -6,7 +6,11 @@ import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromSeattle } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
 import { makeSearch } from '../lib/places.mjs';
-import { climbFeet, dropFeet, hillLine, toOption, stopNumber, motorMinutes, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
+import { climbFeet, dropFeet, hillLine, toOption, stopNumber, rideMinutes, howToRide, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
+import { parkingSpot, makeParking } from '../lib/parking.mjs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { bestStops } from '../lib/stops.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
 import { along, nextTurn, begin, advance, guide } from '../public/follow.js';
@@ -149,6 +153,16 @@ test('at most two other options, and riding is never one of them', () => {
   assert.ok(!r.others.includes(r.best) && !r.others.includes(ride));
 });
 
+test('another line that is only a little worse stays on the list, a much worse one doesn’t', () => {
+  const bus = (line, x) => { const o = option({ onBoard: 15, rail: false, ...x }); o.legs.find((l) => l.kind === 'transit').line = line; return o; };
+  const ride = option({ ride: 60, climb: 500 });
+  const [good, close, far] = [bus('72', { ride: 5, wait: 3, stop: 'A' }), bus('77', { ride: 8, wait: 4, stop: 'B' }), bus('67', { ride: 14, wait: 12, stop: 'C' })];
+  assert.deepEqual(choose([far, close, good], ride).others, [close]);
+  assert.deepEqual(choose([far, good], ride).others, []);
+  // The same line from another stop is no backup: when it runs late, it's late at both.
+  assert.deepEqual(choose([good, bus('72', { ride: 8, wait: 4, stop: 'B' })], ride).others, []);
+});
+
 test('nothing to choose from gives no plan instead of an error', () => {
   assert.deepEqual(choose([], null), { best: null, others: [] });
 });
@@ -281,9 +295,15 @@ test('navigation says when a bus is missed, will be missed, or the rider is off 
 });
 
 test('a motor makes climbs quicker, but no ride averages over 12 mph or gets slower', () => {
-  assert.equal(motorMinutes(25, 2.7, 480), 15.4);
-  assert.equal(motorMinutes(14, 2, 400), 10);
-  assert.equal(motorMinutes(5, 2, 100), 5);
+  assert.equal(rideMinutes(25, 2.7, 480, 'ebike'), 15.4);
+  assert.equal(rideMinutes(14, 2, 400, 'ebike'), 10);
+  assert.equal(rideMinutes(5, 2, 100, 'ebike'), 5);
+  assert.equal(rideMinutes(37, 3, 400), 26.6);
+});
+
+test('a bike is walked across the Ballard Locks by day, never when they are closed', () => {
+  const day = (time) => howToRide('bike', fromSeattle(`2026-12-28T${time}`)).startsWith('bikeSpeed:4.47');
+  assert.deepEqual(['06:59', '07:00', '20:29', '20:30', '23:59', '00:00'].map(day), [false, true, true, false, false, false]);
 });
 
 test('an e-bike is never sent to a train just to skip a hill', () => {
@@ -291,7 +311,7 @@ test('an e-bike is never sent to a train just to skip a hill', () => {
   assert.equal(worthBoarding(rail, ride), true);
   assert.equal(worthBoarding(rail, ride, EBIKE), false);
   const slow = option({ ride: 2, onBoard: 30, wait: 5 });
-  assert.equal(worthBoarding(slow, option({ ride: 20 }), EBIKE), false, 'over one and a half times as long');
+  assert.equal(worthBoarding(slow, option({ ride: 20 }), EBIKE), false, 'over 1.75 times as long');
 });
 
 test('a bus that halves the time on a Lime is offered, even on a short hop', () => {
@@ -419,6 +439,14 @@ test('a longer way from the right stop is swapped for the best one from that sam
   assert.equal(better.legs[2].minutes, 2);
 });
 
+test('a trip moved to a closer stop isn’t dropped for boarding earlier when it gets there as soon', () => {
+  const ride = option({ ride: 30 }), far = option({ wait: 14, onBoard: 30, idle: 10, rail: false });
+  const near = option({ wait: 6, onBoard: 40, idle: 8, rail: false }); // 2 minutes longer door to door, the same arrival
+  assert.equal(worthBoarding(far, ride, LIME), true);
+  assert.equal(worthBoarding(near, ride, LIME), false);
+  assert.equal(worthBoarding({ ...near, doorMin: far.minutes }, ride, LIME), true);
+});
+
 test('when the stops can’t be compared, the trip is still shown', async () => {
   const { otp, trip } = oneStreet(() => 5);
   const r = await plan({ ...middle, to: { lat: 47.64, lon: -122.3 }, when: { mode: 'now' } }, {
@@ -524,4 +552,17 @@ test('tiny hill lines share one height scale, and a flat trip stays flat', () =>
   assert.deepEqual(heightRange([way([0, 20], [1, 320]), way([0, 10], [1, 40])]), { low: 10, high: 320 });
   assert.deepEqual(heightRange([way([0, 20], [1, 30])]), { low: 20, high: 170 });
   assert.deepEqual(heightRange([{ legs: [{ kind: 'transit' }] }]), { low: 0, high: 150 });
+});
+
+test('bike parking: only what anyone can use, racks together count as one, closest first', () => {
+  const at = (coordinates, properties = {}, type = 'Point') => ({ geometry: { type, coordinates }, properties });
+  assert.deepEqual(parkingSpot(at([-122.3, 47.6], { capacity: '8' })), [47.6, -122.3, 8]);
+  assert.equal(parkingSpot(at([-122.3, 47.6], { access: 'private' })), null);
+  assert.deepEqual(parkingSpot(at([[[-122.3, 47.6], [-122.2, 47.6], [-122.2, 47.7], [-122.3, 47.6]]], {}, 'Polygon')).slice(0, 2).map((x) => x.toFixed(3)), ['47.633', '-122.233']);
+  const folder = mkdtempSync(join(tmpdir(), 'racks-')), file = join(folder, 'parking.json');
+  writeFileSync(file, JSON.stringify([[47.602, -122.3, 4], [47.601, -122.3, 2], [47.60105, -122.3, 6], [47.62, -122.3, 50]]));
+  try {
+    assert.deepEqual(makeParking(file)({ lat: 47.6, lon: -122.3 }).map((s) => [s.spaces, s.metres]), [[8, 111], [4, 223]]);
+    assert.deepEqual(makeParking(join(folder, 'none.json'))({ lat: 47.6, lon: -122.3 }), []);
+  } finally { rmSync(folder, { recursive: true }); }
 });

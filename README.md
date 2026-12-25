@@ -14,6 +14,7 @@ A bike and transit trip planner for Seattle. It tells a rider which station to r
 ## Folders
 - `engine/`: the routing engine, built on [OpenTripPlanner](https://www.opentripplanner.org/) 2.10.0
 - `web/`: the phone web page and its small server. No packages to install.
+- `ios/`: a small iPhone app around the page, for testing. Not built yet, since it needs Xcode.
 
 ## Run the engine
 Needs a Mac with Homebrew and enough memory (tested with 16 GB). The data is about 900 MB and is not stored in this repo.
@@ -46,14 +47,28 @@ npm run places
 npm run map
 ```
 ```bash
+npm run parking
+```
+```bash
 npm start
 ```
 
-`npm run places` builds the place search and `npm run map` builds the street map. Run both once, and again after new map data. Then open http://localhost:3000/. Run the tests with `npm test`.
+`npm run places` builds the place search, `npm run map` the street map and `npm run parking` the list of bike parking. Run all three once, and again after new map data. Then open http://localhost:3000/. Run the tests with `npm test`.
 
 The engine gets Lime's list through the web app, so Limes show up within a minute of both running. If the page isn't at http://localhost:3000, start the engine with `WEB=<its address> engine/start.sh`.
 
 The page only answers on your own computer by default. "Use my location" needs localhost or HTTPS. Searches and locations are not logged or stored on the server.
+
+## Try it on a phone
+With the phone and the computer on the same Wi-Fi, run this in `web/` instead of `npm start`:
+
+```bash
+npm run phone
+```
+
+Open the address it prints in the phone's browser. Everyone on that Wi-Fi can open it while it runs. Phones don't share their location with a page like this one, so "Use my location" and "Start" need the iPhone app.
+
+For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulator it finds the page by itself. On an iPhone, pick your own team under Signing, then type the address from `npm run phone` when it asks.
 
 ## What it does
 - Search by place, address, street, corner, city or initials. Typos are fine. It uses OpenStreetMap data on your own computer.
@@ -64,6 +79,7 @@ The page only answers on your own computer by default. "Use my location" needs l
 - Each block of a ride is graded: bike lane or path, quiet, or busy. Dark green is a bike lane or path, light green a quiet street, red a busy road, and a brown band means it isn't paved. Buses are yellow, trains blue.
 - Change the places, bike, transit or time on the results page; it plans again by itself.
 - One row for each way there, with its total time, arrival, uphill feet and a tiny hill line. The line shows only what you ride, with a gap where you walk or a train, bus or boat carries you, and all lines share one height scale. Tap it and the details open inside it.
+- With your own bike, up to 3 places to lock it within 400 m of the end, on the map and in the steps. The map knows where racks are, not whether one is free.
 - Each trip has its own page of steps: where you get on, how many stops, where you get off or change, and each turn of the ride.
 - A ride of under 2 minutes between two buses or trains is shown as a change, not a ride. Its time still counts, and navigation still guides you there.
 - A bar and a hill chart, both drawn to scale by time, with feet up, feet down and the hill a train or bus carries you over.
@@ -71,10 +87,12 @@ The page only answers on your own computer by default. "Use my location" needs l
 
 ## How a plan is chosen
 - Times are weighed by how they feel: riding and waiting count 1.5 times, and each 100 ft of climbing adds 3 minutes. These are starting values, not tested with riders yet.
-- An e-bike counts riding 1.2 times, a Lime 1.5 times like walking, and both count 100 ft of climbing as half a minute. A hill alone is no reason to board, and nothing over one and a half times as long as riding is offered.
+- An e-bike counts riding 1.2 times, a Lime 1.5 times like walking, and both count 100 ft of climbing as half a minute. A hill alone is no reason to board, and nothing over one and three quarter times as long as riding is offered.
 - A Lime is paid for while you ride and never loaded, so a trip that halves the time on it is offered too, even with a short hop by bus, if it takes at most 15 minutes longer door to door and arrives at most 30 minutes later. A Lime has to save at least 5 minutes over walking the same stretch, or the trip walks it, unless that walk is over 20 minutes. So with Lime picked you compare a Lime all the way with a bus or train you walk to, or ride a Lime to where it pays off.
-- The engine slows an e-bike on hills almost like a bike with no motor, so 2 minutes come off for each 100 ft, down to an average of 12 mph. This is an estimate, not yet checked against real rides.
-- Before a trip is shown, its first and last stops are compared with the other stops on the same bus or train. It gets on or off somewhere else if that saves at least a minute of time and effort without adding more than 2 minutes of riding, or any on a Lime. The stops where you change are the engine's choice.
+- The engine makes hills too slow: 4.6 minutes more for each 100 ft, next to about 1.5 on Google Maps for the same Seattle hills. So 2.6 minutes come off for each 100 ft on a bike and 2 on an e-bike, and no ride averages over 12 mph. This is an estimate, not yet checked against real rides.
+- A bike can be walked where riding isn't allowed if that saves enough time, such as across the Ballard Locks. They are open from 7 am to 9 pm, so from 8:30 pm it goes around.
+- The pick comes first, then the other ways from best to worst. Another line that is at most 10 minutes behind the pick, in effort and in arrival, is listed too, in case the pick runs late.
+- Before a trip is shown, its first and last stops are compared with the other stops on the same bus or train. It gets on or off somewhere else if that saves at least a minute of time and effort without adding more than 2 minutes of riding, or any on a Lime. A closer stop that gets you there as soon is never turned down for boarding earlier. The stops where you change are the engine's choice.
 - Transfers are unlimited unless you set a most. From the second one on, each extra transfer has to save 5 minutes, 100 ft of climbing or 15 minutes of riding, next to every trip with fewer. With transfers, stops are up to 15 minutes' ride away, or 30 when there is nothing closer. Without one, up to 30.
 - A train, bus or boat is only offered if it saves 5 minutes, 100 ft of climbing or 15 minutes of riding, next to riding all the way and next to the top pick. On a hop of under 5 minutes, saving riding alone isn't enough. A trip with a transfer is dropped if any ride is under 3 minutes.
 - "Leave in" includes a minute and a half of spare time to get from the street to the platform or stop. A change always leaves at least 2 minutes on top of the ride between stops. When one bus only changes its number, you stay on, and it isn't counted as a transfer.

@@ -33,3 +33,7 @@ coverage/
 .vscode/
 .idea/
 .claude/settings.local.json
+
+# Xcode
+xcuserdata/
+DerivedData/

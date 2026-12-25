@@ -1,13 +1,15 @@
 // Picks one plan the way the PRD describes: felt minutes, then tie-breaks.
 // Every weight here is a starting value to test with riders, not a proven setting.
 export const BALANCED = { ride: 1.5, wait: 1.5, climbPer100Ft: 3, transfer: 5, saveFt: 100, slowest: Infinity };
-export const EBIKE = { ...BALANCED, ride: 1.2, climbPer100Ft: 0.5, saveFt: Infinity, slowest: 1.5 }; // the motor takes most of the hill, so a hill alone is no reason to board
+export const EBIKE = { ...BALANCED, ride: 1.2, climbPer100Ft: 0.5, saveFt: Infinity, slowest: 1.75 }; // the motor takes most of the hill, so a hill alone is no reason to board
 // A Lime is paid for while you ride and never loaded on a bus. So halving the time on it is worth boarding for, even on a short hop, if the trip is at most 15 minutes longer
 // door to door and gets there at most 30 minutes later: time to spare at home isn't time on the way.
 // A minute on a paid Lime counts as much as a minute on foot.
 export const LIME = { ...EBIKE, ride: 1.5, halves: true };
-const soonEnough = (o, than) => o.minutes <= than.minutes + 15 && o.elapsedMin <= than.elapsedMin + 30;
+// doorMin: the length to go by when a trip was moved to a closer stop and still gets there as soon.
+const soonEnough = (o, than) => (o.doorMin ?? o.minutes) <= than.minutes + 15 && o.elapsedMin <= than.elapsedMin + 30;
 const NEAR_TIE = 3; // felt minutes
+const BACKUP = 10; // minutes a second bus or train may be behind the best one, in effort and in arrival, and still be worth a line on the page
 const WORTH = { saveMin: 5, saveRideMin: 15, onBoard: 5, transferLeg: 3 };
 
 export function felt(o, w = BALANCED) {
@@ -17,6 +19,8 @@ export function felt(o, w = BALANCED) {
 
 // Same stations and kind of service: later departures of one plan, not separate choices.
 export const signature = (o) => o.legs.filter((l) => l.kind === 'transit').map((l) => `${l.service}:${l.from}>${l.to}`).join('|') || 'ride';
+
+const linesOf = (o) => o.legs.filter((l) => l.kind === 'transit').map((l) => l.line).join('|');
 
 const beats = (a, b) => a.elapsedMin <= b.elapsedMin && a.rideMin <= b.rideMin
   && (a.elapsedMin < b.elapsedMin || a.rideMin < b.rideMin);
@@ -77,7 +81,11 @@ export function choose(transit, ride, liveMatters = false, weights = BALANCED) {
   const soonest = Math.min(...pickFrom.map((o) => o.elapsedMin));
   const quickest = pickFrom.filter((o) => o.elapsedMin <= soonest + NEAR_TIE).sort((a, b) => effort(a) - effort(b) || a.elapsedMin - b.elapsedMin)[0];
   const easiest = pickFrom.filter((o) => o !== quickest && better(o, [quickest])).sort((a, b) => a.climbFt - b.climbFt || a.rideMin - b.rideMin)[0];
-  return { best, others: [quickest, easiest].filter(Boolean) };
+  // Then the easiest trip on another line that's only a little worse, for the day the best one runs late or never comes.
+  const shown = [best, quickest, easiest].filter(Boolean), lines = shown.map(linesOf);
+  const backup = eligible.filter((o) => !lines.includes(linesOf(o)) && o.elapsedMin <= best.elapsedMin + BACKUP && effort(o) <= effort(best) + BACKUP)
+    .sort((a, b) => effort(a) - effort(b))[0];
+  return { best, others: [quickest, easiest, backup].filter(Boolean).sort((a, b) => effort(a) - effort(b)) };
 }
 
 function laterThan(first, o) {

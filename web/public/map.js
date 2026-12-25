@@ -40,7 +40,7 @@ export function createMap(box) {
   box.prepend(canvas);
   const g = canvas.getContext('2d');
   let [cx, cy] = project(47.625, -122.33), scale = 0.0075;
-  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, limes = null, pickups = [], moved = () => {};
+  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, limes = null, pickups = [], racks = [], moved = () => {};
   const tiles = new Map();
   const redraw = () => { if (!drawing) { drawing = true; requestAnimationFrame(() => { drawing = false; draw(); }); } };
 
@@ -134,6 +134,16 @@ export function createMap(box) {
       if (near) { g.save(); g.translate(x - 8.4, y - 5.6); g.scale(0.56, 0.56); g.strokeStyle = INK; g.lineWidth = 2.4; g.stroke(scooter ? SCOOTER : BIKE); g.restore(); }
     }
   }
+  // Places to lock a bike near the end: a blue P, as on the street signs. Left out when the map is too small to tell them from the end.
+  function drawRacks() {
+    if (scale < 0.12) return;
+    g.font = '700 12px "Avenir Next", Avenir, "Segoe UI", Roboto, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [ux, uy] of racks) {
+      const x = sx(ux), y = sy(uy);
+      g.beginPath(); g.roundRect(x - 8.5, y - 8.5, 17, 17, 3); g.fillStyle = '#1040d8'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = '#fff'; g.fillText('P', x, y + 0.5);
+    }
+  }
   function drawChoices() { // every way in grey, until one is picked
     for (const [color, width] of [['#fff', 8], ['#6b7178', 4]]) for (const line of choices) { route(line, 0, line.length - 1); g.strokeStyle = color; g.lineWidth = width; g.stroke(); }
   }
@@ -212,6 +222,7 @@ export function createMap(box) {
       layer(parts);
     } else if (far) layer([[far, ...far.origin]]);
     if (limes) drawLimes();
+    drawRacks();
     if (trip) drawTrip(); else drawChoices();
     marks(...ends);
     if (here) {
@@ -303,6 +314,7 @@ export function createMap(box) {
       redraw();
     },
     setLimes(list) { limes = list && list.map(([lat, lon, scooter]) => [...project(lat, lon), scooter]); circleLimes(); redraw(); },
+    setRacks(list) { racks = list.map((s) => project(s.lat, s.lon)); redraw(); },
     showSpot([lat, lon]) { framed = null; [cx, cy] = project(lat, lon); scale = 0.42; clampView(); redraw(); },
     showAll() { if (trip) frame(framed = [...trip.legs.flatMap((l) => l.line), ...ends.filter(Boolean)]); },
     view: () => ({ at: unproject(cx, cy), scale }),

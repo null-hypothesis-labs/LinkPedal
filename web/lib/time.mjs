@@ -14,3 +14,5 @@ export function fromSeattle(text) {
   if (Number.isNaN(asUtc)) return null;
   return asUtc - offset(asUtc - offset(asUtc));
 }
+
+export const minuteOfDay = (ms) => Math.floor(((ms + offset(ms)) / 60000) % 1440);
