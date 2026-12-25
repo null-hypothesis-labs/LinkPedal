@@ -133,12 +133,15 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 .ways .open { background: var(--paper); box-shadow: inset 0 0 0 2px var(--ink); }
 .ways > li > button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; align-items: center; width: 100%; padding: 14px; text-align: left; background: none; border: 0; border-radius: var(--round); font-size: 15px; color: var(--quiet); }
 .ways strong { font: 700 27px/1 var(--number); padding-top: 4px; white-space: nowrap; color: var(--ink); }
-.ways .clock { text-align: right; white-space: nowrap; }
+.ways .when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.ways .clock { white-space: nowrap; }
+.tiny { justify-self: end; width: 64px; height: 22px; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.tiny .ground { fill: #cfe8d6; } .tiny .ridden { stroke: var(--ride); stroke-width: 1.8; } .tiny .carried { stroke: #a3a9b1; stroke-width: 1.8; }
 .ways .up { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .ways .up .slope { width: 13px; height: 13px; }
 .signs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .signs b { padding: 2px 8px; border-radius: 6px; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; }
-.open .signs, .open .up { display: none; } /* the bar and the feet below say the same */
+.open .signs, .open .up, .open .tiny { display: none; } /* the bar and the feet below say the same */
 .signs svg { width: 25px; height: 18px; fill: none; stroke: var(--ride); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .signs svg.walk { width: 16px; stroke: var(--ink); }
 #details { display: grid; grid-template-columns: minmax(0, 1fr); padding: 4px 14px 4px; }
@@ -178,7 +181,7 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 
 @media (max-width: 350px) {
   form { padding-left: 16px; padding-right: 16px; } fieldset, #later { gap: 6px; } fieldset span { gap: 5px; padding: 0 5px; font-size: 15px; } #later input { padding: 0 8px; font-size: 15px; }
-  .ways { padding: 0 12px; } .bar { font-size: 12px; } .bar b { padding: 0 2px; font-size: 13px; } .signs svg { width: 19px; } .signs b { padding: 2px 5px; font-size: 14px; }
+  .ways { padding: 0 12px; } .bar { font-size: 12px; } .bar b { padding: 0 2px; font-size: 13px; } .signs svg { width: 19px; } .tiny { width: 50px; } .ways .when { gap: 0 8px; } .signs b { padding: 2px 5px; font-size: 14px; }
   }
 @media (max-width: 859px) {
   .home #map { display: none; }

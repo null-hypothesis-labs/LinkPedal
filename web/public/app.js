@@ -3,7 +3,7 @@ import { project, metresPerUnit } from './geo.js';
 import { el, svg, distance, lineStyle, rideLine, isLane, INK } from './dom.js';
 import { whereOnRoute } from './follow.js';
 import { createMap } from './map.js';
-import { hillChart } from './hill.js';
+import { hillChart, tinyHill, heightRange } from './hill.js';
 import { playScene } from './scene.js';
 
 const $ = (id) => document.getElementById(id);
@@ -414,7 +414,7 @@ function way(x, i) {
   const open = trip.open === i, name = isRide(x) ? 'Ride all the way' : `Ride and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
   return el('li', { class: open && 'open' },
     el('button', { type: 'button', id: `way-${i}`, 'aria-expanded': String(open), 'aria-controls': open && 'details', onclick: () => toggle(i) },
-      el('span', { class: 'visually-hidden' }, `${name}, `), el('strong', {}, duration(x.minutes)), el('span', { id: `clock-${i}`, class: 'clock' }, rowClock(x, Date.now())),
+      el('span', { class: 'visually-hidden' }, `${name}, `), el('span', { class: 'when' }, el('strong', {}, duration(x.minutes)), ' ', el('span', { id: `clock-${i}`, class: 'clock' }, rowClock(x, Date.now()))), tinyHill(x, heightRange(trip.ways)),
       signs(x), el('span', { class: 'up' }, slope(UP), feet(x.climbFt), el('span', { class: 'visually-hidden' }, ' uphill'))),
     open && el('div', { id: 'details' }, ...details(x)));
 }

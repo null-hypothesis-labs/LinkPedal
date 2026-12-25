@@ -10,7 +10,7 @@ import { grade, comfort } from '../lib/streets.mjs';
 import { whereOnRoute } from '../public/follow.js';
 import { project, unproject, decodeLine } from '../public/geo.js';
 import { EBIKE } from '../lib/choose.mjs';
-import { stretches } from '../public/hill.js';
+import { stretches, heightRange } from '../public/hill.js';
 import { ride as sceneRide } from '../public/scene.js';
 
 const MIN = 60000;
@@ -288,4 +288,11 @@ test('a trip keeps the stops along the way, and only the stop numbers that are o
   assert.deepEqual(o.legs[0].stops, [{ name: 'M', at: at(15) }]);
   assert.equal(o.legs[0].stopId, '468');
   assert.equal(stopNumber('st:990003'), '');
+});
+
+test('tiny hill lines share one height scale, and a flat trip stays flat', () => {
+  const way = (...hill) => ({ legs: [{ kind: 'bike', hill }, { kind: 'transit' }] });
+  assert.deepEqual(heightRange([way([0, 20], [1, 320]), way([0, 10], [1, 40])]), { low: 10, high: 320 });
+  assert.deepEqual(heightRange([way([0, 20], [1, 30])]), { low: 20, high: 170 });
+  assert.deepEqual(heightRange([{ legs: [{ kind: 'transit' }] }]), { low: 0, high: 150 });
 });
