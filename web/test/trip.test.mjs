@@ -10,7 +10,8 @@ import { climbFeet, dropFeet, hillLine, toOption, stopNumber, motorMinutes, make
 import { grade, comfort } from '../lib/streets.mjs';
 import { along, nextTurn, begin, advance, guide } from '../public/follow.js';
 import { project, unproject, decodeLine } from '../public/geo.js';
-import { EBIKE } from '../lib/choose.mjs';
+import { plan } from '../lib/plan.mjs';
+import { EBIKE, LIME } from '../lib/choose.mjs';
 import { stretches, heightRange } from '../public/hill.js';
 import { ride as sceneRide } from '../public/scene.js';
 
@@ -284,6 +285,31 @@ test('an e-bike is never sent to a train just to skip a hill', () => {
   assert.equal(worthBoarding(rail, ride, EBIKE), false);
   const slow = option({ ride: 2, onBoard: 30, wait: 5 });
   assert.equal(worthBoarding(slow, option({ ride: 20 }), EBIKE), false, 'over one and a half times as long');
+});
+
+test('a bus that halves the time on a Lime is offered, even on a short hop', () => {
+  const lime = (o) => { o.legs[0].lime = 'scooter'; return o; };
+  const whole = lime(option({ ride: 6, wait: 3 }));
+  const less = (more) => lime(option({ ride: 2, onBoard: 4, wait: 7, ...more }));
+  assert.equal(choose([less()], whole, false, LIME).others.length, 1);
+  assert.equal(choose([less({ idle: 20 })], whole, false, LIME).others.length, 1, 'the bus comes a bit later');
+  assert.equal(choose([less({ idle: 30 })], whole, false, LIME).others.length, 0, 'too long until the bus');
+  assert.equal(choose([less({ wait: 20 })], whole, false, LIME).others.length, 0, 'too slow door to door');
+  assert.equal(choose([less({ ride: 4 })], whole, false, LIME).others.length, 0, 'hardly less riding');
+  assert.equal(choose([less()], whole, false, EBIKE).others.length, 0, 'your own e-bike costs nothing to ride');
+});
+
+test('a Lime rented for under 2 minutes isn’t offered, a short last leg is', async () => {
+  const walk = (minutes) => ({ kind: 'walk', minutes }), lime = (minutes) => ({ ...bike(minutes), lime: 'bike' });
+  const trip = (last) => setTimes({ legs: [walk(2), train(5, 9, { service: 'Bus' }), walk(1), lime(last)], rideMin: last, onBoardMin: 4, waitMin: 5, climbFt: 0, transfers: 0, rail: false, minutes: 10 + last });
+  const ends = { from: { lat: 47.66, lon: -122.3 }, to: { lat: 47.65, lon: -122.31 } };
+  const ask = (last) => plan({ ...ends, when: { mode: 'now' }, bike: 'lime' }, {
+    otp: { trips: async () => ({ options: [trip(last)], errors: [] }), ride: async () => ({ option: { legs: [walk(2), lime(7)], rideMin: 7, onBoardMin: 0, waitMin: 2, climbFt: 0, transfers: 0, minutes: 9 } }) },
+    feedTimes: async () => ({}), streets: { toStreet: (p) => p, describe: () => ({ runs: [] }) },
+  }, T);
+  const boards = (r) => [r.best, ...r.others].some((o) => o.legs.some((l) => l.kind === 'transit'));
+  assert.equal(boards(await ask(3)), true);
+  assert.equal(boards(await ask(1.5)), false);
 });
 
 test('Lime searches both kinds, keeps rides near a Lime, and can leave out transfers', async () => {

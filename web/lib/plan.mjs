@@ -1,5 +1,5 @@
 // One request in, one recommended plan out.
-import { choose, BALANCED, EBIKE } from './choose.mjs';
+import { choose, BALANCED, EBIKE, LIME } from './choose.mjs';
 
 const AREA = { south: 47.4, north: 47.85, west: -122.46, east: -122.1 }; // the map we loaded
 export const inArea = (p) => p.lat >= AREA.south && p.lat <= AREA.north && p.lon >= AREA.west && p.lon <= AREA.east;
@@ -23,7 +23,8 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   const arriveBy = when.mode === 'arrive';
   const at = when.mode === 'now' ? now : when.at;
   const feeds = await feedTimes(now);
-  const usable = (o) => (bike !== 'lime' || o.legs.every((l) => l.kind !== 'walk' || l.minutes <= 20)) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
+  // Walks over 20 minutes, and Limes rented for under 2, aren't offered.
+  const usable = (o) => (bike !== 'lime' || o.legs.every((l) => (l.kind !== 'walk' || l.minutes <= 20) && (!l.lime || l.minutes >= 2))) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
   const search = async (windowMin, rideMin) => {
     if (!transit.length) return { options: [], errors: [] };
     const r = await otp.trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, transfers }, feeds, now);
@@ -42,7 +43,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
     whole.arriveAt = whole.leaveAt + whole.minutes * 60000;
     whole.elapsedMin = whole.minutes;
   }
-  const { best, others } = choose(found.options, whole, when.mode === 'now', bike === 'bike' ? BALANCED : EBIKE);
+  const { best, others } = choose(found.options, whole, when.mode === 'now', { bike: BALANCED, ebike: EBIKE, lime: LIME }[bike]);
   if (!best && bike === 'lime') return { problem: NO_LIME };
   if (!best) return { problem: WHY_NONE[found.errors[0]] ?? 'We couldn’t find a way to make this trip.' };
   // Grade every block of the rides we show: bike lane, quiet street, busy road, paved or not.

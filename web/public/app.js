@@ -141,11 +141,11 @@ const choices = () => ({ bike: form.elements.bike.value, transit: [...form.query
 const setScene = playScene($('scene'));
 setScene(choices());
 
-// Free Limes on the map, only while Lime is picked and the map can be seen. A list over 5 minutes old is taken off.
+// Free Limes near each pickup on the map, only while Lime is picked and the map can be seen. A list over 5 minutes old is taken off.
 let limesAt = 0;
 async function showLimes() {
   if (choices().bike !== 'lime') { limesAt = 0; return map.setLimes(null); }
-  if (document.hidden || !$('map').clientWidth || Date.now() - limesAt < 55000) return;
+  if (document.hidden || !onResults() || Date.now() - limesAt < 55000) return;
   const was = limesAt, now = limesAt = Date.now();
   try {
     const res = await fetch('/limes', { signal: AbortSignal.timeout(10000) });

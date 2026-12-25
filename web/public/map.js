@@ -1,11 +1,12 @@
 // Draws our own street map on a canvas, with pan, pinch and wheel zoom.
-import { UNITS, project, unproject } from './geo.js';
+import { UNITS, project, unproject, metresPerUnit } from './geo.js';
 import { INK, DIRT, rideColor, rideWidth, lineStyle, shortLine } from './dom.js';
 
 const C = { land: '#ffffff', water: '#cde5ee', park: '#e1eed2', road: '#e2e4e7', edge: '#d3d6da', main: '#fbf0cb', mainEdge: '#e3d6a6', freeway: '#f5dc9d', path: '#b3c3f3', foot: '#dedad1' };
 const FAR = 0.017, MIN = 0.0016, MAX = 1.6; // screen pixels to one map unit
 // Street widths in pixels at three zooms: 0.02, 0.1 and 0.5 pixels a unit
 const WIDTH = { 0: [2.6, 6, 18], 1: [2, 6, 18], 2: [1.5, 5, 16], 3: [1, 4, 14], 4: [0.4, 2.6, 12], 5: [0, 1, 6], 6: [0.5, 1.6, 4], 7: [0, 0.7, 2.5], 9: [0.8, 1.4, 2.5] };
+const REACH = [75, 150, 300, 500], FEW = 3; // metres around a pickup, and how many Limes are enough
 const LIME = '#c3f000', SCOOTER = new Path2D('M17 2h4l3 11.5M21.5 5 24 14M8 16h10l5-6M3.4 16a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0M22.4 16a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0');
 const BIKE = new Path2D('M7 14 11 5h9l3 9M11 5l4 9H7M15 14l5-9-1-3h4M8 3h5M2.2 14a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0M18.2 14a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0');
 const FONT = '"Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif-condensed, sans-serif';
@@ -39,7 +40,7 @@ export function createMap(box) {
   box.prepend(canvas);
   const g = canvas.getContext('2d');
   let [cx, cy] = project(47.625, -122.33), scale = 0.0075;
-  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, limes = null, moved = () => {};
+  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, limes = null, pickups = [], moved = () => {};
   const tiles = new Map();
   const redraw = () => { if (!drawing) { drawing = true; requestAnimationFrame(() => { drawing = false; draw(); }); } };
 
@@ -109,12 +110,23 @@ export function createMap(box) {
     g.beginPath();
     for (let i = from; i <= to; i++) { const x = sx(points[i][0]), y = sy(points[i][1]); if (i === from) g.moveTo(x, y); else g.lineTo(x, y); }
   }
-  // Limes to pick up: dots from afar, one for all the Limes around it, and small signs up close.
+  // Limes to choose from where a trip picks one up. The circle starts small and grows until there are a few in it.
+  let circles = [];
+  function circleLimes() {
+    circles = (limes ? pickups : []).map(([x, y]) => {
+      const unit = metresPerUnit(unproject(x, y)[0]), far = (l) => Math.hypot(l[0] - x, l[1] - y) * unit;
+      const close = limes.filter((l) => far(l) <= REACH.at(-1)), reach = REACH.find((m) => close.filter((l) => far(l) <= m).length >= FEW) ?? REACH.at(-1);
+      return { x, y, r: reach / unit, limes: close.filter((l) => far(l) <= reach) };
+    });
+  }
   function drawLimes() {
-    const near = scale > 0.2, size = 2 ** Math.round(Math.log2((near ? 26 : scale > 0.05 ? 34 : 44) / scale)), r = near ? 11 : scale > 0.05 ? 4.5 : 3, seen = new Set();
-    for (const [ux, uy, scooter] of limes) {
+    for (const c of circles) {
+      g.beginPath(); g.arc(sx(c.x), sy(c.y), Math.max(14, c.r * scale), 0, 7); g.fillStyle = 'rgba(195, 240, 0, .28)'; g.fill(); g.strokeStyle = '#8fb300'; g.lineWidth = 1.5; g.stroke();
+    }
+    if (scale < 0.05) return; // too small to tell apart
+    const near = scale > 0.2, size = (near ? 20 : 8) / scale, r = near ? 11 : 4.5, seen = new Set();
+    for (const [ux, uy, scooter] of circles.flatMap((c) => c.limes)) {
       const x = sx(ux), y = sy(uy);
-      if (x < -r || x > W + r || y < -r || y > H + r) continue;
       const cell = `${Math.floor(ux / size)}_${Math.floor(uy / size)}`; // tied to the ground, so dots don't jump as the map moves
       if (seen.has(cell)) continue;
       seen.add(cell);
@@ -273,6 +285,9 @@ export function createMap(box) {
     },
     setTrip(option, ways = []) {
       choices = ways.flatMap((o) => o.legs).filter((l) => l.points.length > 1).map((l) => l.points.map((p) => project(...p)));
+      pickups = (option ? [option] : ways).flatMap((o) => o.legs).filter((l) => l.lime && l.points.length).map((l) => project(...l.points[0]))
+        .filter(([x, y], i, all) => all.findIndex(([a, b]) => Math.hypot(a - x, b - y) < 100) === i);
+      circleLimes();
       trip = option && {
         legs: option.legs.map((l) => ({ kind: l.kind, streets: l.streets, ...lineStyle(l), sign: l.kind === 'transit' ? shortLine(l) : '', line: l.points.map((p) => project(...p)) })),
         stops: option.legs.filter((l) => (l.kind === 'transit' || l.lime) && l.points.length).flatMap((l) => (l.lime ? [{ name: `Lime ${l.lime}`, at: project(...l.points[0]) }]
@@ -287,7 +302,7 @@ export function createMap(box) {
       if (here && follow) { framed = null; [cx, cy] = here; scale = Math.max(scale, 0.28); clampView(); }
       redraw();
     },
-    setLimes(list) { limes = list && list.map(([lat, lon, scooter]) => [...project(lat, lon), scooter]); redraw(); },
+    setLimes(list) { limes = list && list.map(([lat, lon, scooter]) => [...project(lat, lon), scooter]); circleLimes(); redraw(); },
     showSpot([lat, lon]) { framed = null; [cx, cy] = project(lat, lon); scale = 0.42; clampView(); redraw(); },
     showAll() { if (trip) frame(framed = [...trip.legs.flatMap((l) => l.line), ...ends.filter(Boolean)]); },
     view: () => ({ at: unproject(cx, cy), scale }),

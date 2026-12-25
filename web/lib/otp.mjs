@@ -51,8 +51,8 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
       {routingErrors{code} tripPatterns{legs{${LEG}}}}`;
     // boardSlack leaves 2 minutes at every boarding. The engine would add 2 more at each change, so transferSlack is off.
     // The engine adds a second bus sooner than a longer ride, so also ask for one-ride trips with more riding at each end.
-    // With a Lime, the far end is either a walk or another Lime.
-    const searches = bike === 'lime' ? limits.flatMap((n, i) => LIMES.flatMap((k) => [search(`${k}${i}`, n, rideMin, k), search(`${k}_walk${i}`, n, rideMin, k, 'foot')]))
+    // With a Lime, the far end is either a walk or another Lime. These are the slowest searches, and one limit in between never changed the answer.
+    const searches = bike === 'lime' ? limits.filter((_, i) => i === 0 || i === limits.length - 1).flatMap((n, i) => LIMES.flatMap((k) => [search(`${k}${i}`, n, rideMin, k), search(`${k}_walk${i}`, n, rideMin, k, 'foot')]))
       : [...limits.map((n, i) => search(`trip${i}`, n, rideMin)), search('single', 1, SINGLE_REACH)];
     const found = Object.assign({}, ...await Promise.all(searches.map((s) => ask(`{${s}}`))));
     const options = Object.values(found).flatMap((t) => t.tripPatterns).map((p) => toOption(p, (l) => isLive(l, feeds, now), bike))

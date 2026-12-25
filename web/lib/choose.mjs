@@ -2,6 +2,10 @@
 // Every weight here is a starting value to test with riders, not a proven setting.
 export const BALANCED = { ride: 1.5, wait: 1.5, climbPer100Ft: 3, transfer: 5, saveFt: 100, slowest: Infinity };
 export const EBIKE = { ...BALANCED, ride: 1.2, climbPer100Ft: 0.5, saveFt: Infinity, slowest: 1.5 }; // the motor takes most of the hill, so a hill alone is no reason to board
+// A Lime is paid for while you ride and never loaded on a bus. So halving the time on it is worth boarding for, even on a short hop, if the trip is at most 15 minutes longer
+// door to door and gets there at most 30 minutes later: time to spare at home isn't time on the way.
+export const LIME = { ...EBIKE, halves: true };
+const soonEnough = (o, than) => o.minutes <= than.minutes + 15 && o.elapsedMin <= than.elapsedMin + 30;
 const NEAR_TIE = 3; // felt minutes
 const WORTH = { saveMin: 5, saveRideMin: 15, onBoard: 5, transferLeg: 3 };
 
@@ -19,7 +23,8 @@ const beats = (a, b) => a.elapsedMin <= b.elapsedMin && a.rideMin <= b.rideMin
 // An option has to be clearly better than another at something: sooner, flatter or less riding. times raises the bar.
 export const helps = (o, than, w = BALANCED, times = 1) => than.elapsedMin - o.elapsedMin >= WORTH.saveMin * times
   || than.climbFt - o.climbFt >= w.saveFt * times
-  || than.rideMin - o.rideMin >= WORTH.saveRideMin * times;
+  || than.rideMin - o.rideMin >= WORTH.saveRideMin * times
+  || Boolean(w.halves && times === 1 && o.legs.some((l) => l.lime) && o.rideMin <= than.rideMin / 2 && soonEnough(o, than));
 
 // Minutes on board each time you get on. A bus that changes its number while you stay on is one ride.
 function onBoard(o) {
@@ -33,8 +38,8 @@ export function worthBoarding(o, ride, w = BALANCED) {
   // Loading a bike twice, once for a minute or two on board, is never worth it.
   if (o.transfers && onBoard(o).some((m) => m < WORTH.transferLeg)) return false;
   if (!ride) return true;
-  if (o.elapsedMin > ride.elapsedMin * w.slowest) return false;
-  if (onBoard(o).every((m) => m >= WORTH.onBoard)) return helps(o, ride, w);
+  if (o.elapsedMin > ride.elapsedMin * w.slowest && !(w.halves && soonEnough(o, ride))) return false;
+  if (w.halves || onBoard(o).every((m) => m >= WORTH.onBoard)) return helps(o, ride, w);
   return helps({ ...o, rideMin: ride.rideMin }, ride, w);
 }
 
