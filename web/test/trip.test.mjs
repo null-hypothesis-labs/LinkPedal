@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setTimes, retime, brokenTransfer } from '../public/trip.js';
+import { setTimes, retime, brokenTransfer, compared } from '../public/trip.js';
 import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromSeattle } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
@@ -85,12 +85,28 @@ test('a hop under 5 minutes must save 5 minutes or 100 feet', () => {
   assert.equal(worthBoarding(option({ ride: 20, onBoard: 4, wait: 4, climb: 219 }), ride), true);
 });
 
-test('a rejected short hop is still offered as another option', () => {
-  const ride = option({ ride: 38, climb: 219 });
-  const hop = option({ ride: 28, onBoard: 4, wait: 5, climb: 163 });
-  const r = choose([hop], ride);
-  assert.equal(r.best, ride);
-  assert.deepEqual(r.others, [hop]);
+test('a bus that saves no real time, climbing or riding is not offered', () => {
+  const ride = option({ ride: 22, climb: 90 });
+  const bus = option({ ride: 14, onBoard: 9, wait: 4, climb: 60, rail: false });
+  assert.deepEqual(choose([bus], ride), { best: ride, others: [] });
+  const fast = option({ ride: 12, onBoard: 8, climb: 66 });
+  const slower = option({ ride: 3, onBoard: 25, wait: 4, climb: 10, stop: 'B', rail: false });
+  assert.deepEqual(choose([fast, slower], option({ ride: 30, climb: 256 })), { best: fast, others: [] }, 'better than riding, but not than the train');
+});
+
+test('a trip with a transfer drops out when one ride is under 3 minutes', () => {
+  const o = option({ ride: 20, onBoard: 10, climb: 50 });
+  const withHop = (minutes) => ({ ...o, transfers: 1, legs: [train(0, minutes), ...o.legs] });
+  const ride = option({ ride: 60, climb: 500 });
+  assert.equal(worthBoarding(withHop(1), ride), false);
+  assert.equal(worthBoarding(withHop(6), ride), true);
+});
+
+test('a slower bus that skips a big hill is offered', () => {
+  const fast = option({ ride: 20, onBoard: 10, climb: 260 });
+  const flat = option({ ride: 12, onBoard: 30, wait: 4, climb: 20, stop: 'B', rail: false });
+  const r = choose([fast, flat], option({ ride: 45, climb: 500 }));
+  assert.equal(new Set([r.best, ...r.others]).size, 2);
 });
 
 test('later trains from the same station become “next”, not other options', () => {
@@ -102,10 +118,10 @@ test('later trains from the same station become “next”, not other options', 
 });
 
 test('at most two other options, and riding is never one of them', () => {
-  const ride = option({ ride: 45, climb: 300 });
+  const ride = option({ ride: 90, climb: 900 });
   const r = choose([
-    option({ ride: 14, onBoard: 10, wait: 2, stop: 'A' }), option({ ride: 8, onBoard: 20, wait: 2, stop: 'B' }),
-    option({ ride: 4, onBoard: 30, wait: 2, stop: 'C' }), option({ ride: 1, onBoard: 44, wait: 2, stop: 'D' }),
+    option({ ride: 40, onBoard: 5, climb: 600, stop: 'A' }), option({ ride: 30, onBoard: 25, climb: 450, stop: 'B' }),
+    option({ ride: 20, onBoard: 45, climb: 300, stop: 'C' }), option({ ride: 5, onBoard: 70, climb: 100, stop: 'D' }),
   ], ride);
   assert.equal(r.others.length, 2);
   assert.ok(!r.others.includes(r.best) && !r.others.includes(ride));
@@ -211,4 +227,11 @@ test('a street on its own, or a corner, beats a shop on that street', () => {
   ].join('\n'));
   assert.equal(search('25th ave')[0].kind, 'Street');
   assert.equal(search('25th and 55th')[0].kind, 'Corner');
+});
+
+test('each option says what it gains or costs next to riding', () => {
+  const ride = option({ ride: 40, climb: 400 });
+  assert.equal(compared(option({ ride: 10, onBoard: 15, climb: 60 }), ride, 'depart', T), '15 min sooner than riding, 340 ft less climbing');
+  assert.equal(compared(option({ ride: 10, onBoard: 45, climb: 390 }), ride, 'now', T), '15 min later than riding');
+  assert.equal(compared(option({ ride: 10, onBoard: 31, climb: 200 }), ride, 'depart', T), 'Same time as riding, 200 ft less climbing');
 });

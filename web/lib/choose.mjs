@@ -3,7 +3,7 @@
 export const BALANCED = { ride: 1.5, wait: 1.5, climbPer100Ft: 3, transfer: 5 };
 export const EBIKE = { ...BALANCED, ride: 1.2, climbPer100Ft: 0.5 }; // the motor takes most of the hill
 const NEAR_TIE = 3; // felt minutes
-const SHORT_HOP = { onBoard: 5, saveMin: 5, saveFt: 100 };
+const WORTH = { saveMin: 5, saveFt: 100, saveRideMin: 15, onBoard: 5, transferLeg: 3 };
 
 export function felt(o, w = BALANCED) {
   return w.ride * o.rideMin + w.wait * o.waitMin + o.onBoardMin
@@ -16,11 +16,18 @@ export const signature = (o) => o.legs.filter((l) => l.kind === 'transit').map((
 const beats = (a, b) => a.elapsedMin <= b.elapsedMin && a.rideMin <= b.rideMin
   && (a.elapsedMin < b.elapsedMin || a.rideMin < b.rideMin);
 
-// A hop of under 5 minutes has to earn the trouble of loading a bike.
+// An option has to be clearly better than another at something: sooner, flatter or less riding.
+export const helps = (o, than) => than.elapsedMin - o.elapsedMin >= WORTH.saveMin
+  || than.climbFt - o.climbFt >= WORTH.saveFt
+  || than.rideMin - o.rideMin >= WORTH.saveRideMin;
+
+// Boarding has to beat riding all the way. On a hop of under 5 minutes, less riding alone isn't enough.
 export function worthBoarding(o, ride) {
+  // Loading a bike twice, once for a minute or two on board, is never worth it.
+  if (o.transfers && o.legs.some((l) => l.kind === 'transit' && l.minutes < WORTH.transferLeg)) return false;
   if (!ride) return true;
-  if (o.legs.every((l) => l.kind !== 'transit' || l.minutes >= SHORT_HOP.onBoard)) return true;
-  return ride.elapsedMin - o.elapsedMin >= SHORT_HOP.saveMin || ride.climbFt - o.climbFt >= SHORT_HOP.saveFt;
+  if (o.legs.every((l) => l.kind !== 'transit' || l.minutes >= WORTH.onBoard)) return helps(o, ride);
+  return helps({ ...o, rideMin: ride.rideMin }, ride);
 }
 
 // transit: options in any order. ride: riding all the way, or null.
@@ -47,9 +54,10 @@ export function choose(transit, ride, liveMatters = false, weights = BALANCED) {
   const best = pool.sort((a, b) => b.rail - a.rail || a.rideMin - b.rideMin || effort(a) - effort(b))[0] ?? ride;
 
   // Riding all the way is always shown on its own, so the other options are transit.
-  const pickFrom = [...fair, ...firsts.filter((o) => !eligible.includes(o))].filter((o) => o !== best && o !== ride);
+  const better = (o, list) => list.every((p) => helps(o, p));
+  const pickFrom = fair.filter((o) => o !== best && o !== ride && better(o, [best]));
   const quickest = [...pickFrom].sort((a, b) => a.elapsedMin - b.elapsedMin)[0];
-  const easiest = pickFrom.filter((o) => o !== quickest).sort((a, b) => a.rideMin - b.rideMin)[0];
+  const easiest = pickFrom.filter((o) => o !== quickest && better(o, [quickest])).sort((a, b) => a.climbFt - b.climbFt || a.rideMin - b.rideMin)[0];
   return { best, others: [quickest, easiest].filter(Boolean) };
 }
 

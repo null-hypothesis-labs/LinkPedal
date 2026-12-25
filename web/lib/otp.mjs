@@ -3,6 +3,7 @@ import { setTimes } from '../public/trip.js';
 import { decodeLine } from '../public/geo.js';
 
 const MOST_RIDES = 2; // the engine’s “maximumTransfers” counts rides, so 2 means one transfer
+const SINGLE_REACH = 30; // minutes of riding to or from the stop when there is no transfer
 const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
   bike: 'bikePreferences:{speed:4.47,optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0.3,safety:0.3}}',
   ebike: 'bikePreferences:{speed:6.7,optimisationMethod:triangle,triangleFactors:{time:0.5,slope:0.1,safety:0.4}}',
@@ -34,12 +35,14 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
 
   async function trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit }, feeds, now) {
     const modes = transit.flatMap((k) => TRANSIT[k]).map((m) => `{transportMode:${m}}`).join(',');
-    const { trip } = await ask(`{trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},maximumTransfers:${MOST_RIDES},boardSlackDefault:120,
-      ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:bicycle,duration:"PT${rideMin}M"}],
+    const search = (name, rides, reach) => `${name}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
+      arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},maximumTransfers:${rides},boardSlackDefault:120,
+      ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:bicycle,duration:"PT${reach}M"}],
       modes:{accessMode:bicycle,egressMode:bicycle,transportModes:[${modes}]})
-      {routingErrors{code} tripPatterns{legs{${LEG}}}}}`);
-    const options = trip.tripPatterns.map((p) => toOption(p, (l) => isLive(l, feeds, now)))
+      {routingErrors{code} tripPatterns{legs{${LEG}}}}`;
+    // The engine adds a second bus sooner than a longer ride, so also ask for one-ride trips with more riding at each end.
+    const { trip, single } = await ask(`{${search('trip', MOST_RIDES, rideMin)} ${search('single', 1, SINGLE_REACH)}}`);
+    const options = [...trip.tripPatterns, ...single.tripPatterns].map((p) => toOption(p, (l) => isLive(l, feeds, now)))
       .filter((o) => o.legs.some((l) => l.kind === 'transit'));
     return { options, errors: trip.routingErrors.map((e) => e.code) };
   }

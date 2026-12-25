@@ -24,6 +24,15 @@ export function retime(option, updates) {
   return setTimes({ ...option, legs });
 }
 
+// What an option gains or costs next to riding all the way, in words. mode: 'now', 'depart' or 'arrive'.
+export function compared(option, ride, mode, now) {
+  const rideEnds = mode === 'now' ? now + ride.minutes * 60000 : ride.arriveAt;
+  const later = Math.round((mode === 'arrive' ? ride.leaveAt - option.leaveAt : option.arriveAt - rideEnds) / 60000);
+  const time = Math.abs(later) < 2 ? 'Same time as riding' : mode === 'arrive' ? `Leave ${Math.abs(later)} min ${later > 0 ? 'earlier' : 'later'} than riding` : `${Math.abs(later)} min ${later > 0 ? 'later' : 'sooner'} than riding`;
+  const flatter = Math.round((ride.climbFt - option.climbFt) / 10) * 10;
+  return Math.abs(flatter) < 20 ? time : `${time}, ${Math.abs(flatter)} ft ${flatter > 0 ? 'less' : 'more'} climbing`;
+}
+
 // True when a delay breaks a transfer: the next ride leaves before the rider can reach it.
 export function brokenTransfer(option) {
   let ready = null;

@@ -89,16 +89,22 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 .key b { min-width: 52px; font-weight: 600; }
 h2, .turns summary { font: 600 18px/1.2 var(--text); }
 h2 { padding: 26px 20px 4px; }
-.ways { width: 100%; border-collapse: collapse; font-size: 15px; }
-.ways th { text-align: right; font-weight: 500; font-size: 13px; color: var(--quiet); padding: 0 0 4px 8px; }
-.ways th:first-child, .ways td:first-child { text-align: left; padding-left: 20px; }
-.ways th:last-child, .ways td:last-child { padding-right: 20px; }
-.ways td { border-top: 1px solid var(--rule); padding: 6px 0 3px 8px; text-align: right; font: 700 19px/1.1 var(--number); white-space: nowrap; }
-.ways td:first-child { font: 500 16px/1.25 var(--text); white-space: normal; padding: 0 0 0 20px; }
-.ways button { width: 100%; min-height: 48px; text-align: left; border: 0; background: none; padding: 6px 0; }
-.ways tr[aria-current] td:first-child { box-shadow: inset 6px 0 var(--enamel); }
-.ways tr[aria-current] button { font-weight: 700; }
-.ways tr:last-child td { border-bottom: 1px solid var(--rule); }
+.ways { list-style: none; border-bottom: 1px solid var(--rule); }
+.ways button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 20px; text-align: left; background: none; border: 0; border-top: 1px solid var(--rule); }
+.ways button::before { content: ""; flex: none; width: 20px; height: 20px; border: 2px solid var(--quiet); border-radius: 50%; }
+.ways [aria-pressed=true] { background: #fff8d6; }
+.ways [aria-pressed=true]::before { border: 6px solid var(--ink); }
+.way { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.way strong { font-weight: 600; }
+.ways small { font-size: 14px; color: var(--quiet); }
+.steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; font-size: 14px; }
+.steps > span { display: flex; align-items: center; gap: 5px; }
+.steps > span:not(:last-child)::after { content: ""; width: 5px; height: 5px; border: solid var(--quiet); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); margin: 0 9px 0 3px; }
+.steps b { color: #fff; padding: 1px 7px; font-weight: 600; }
+.steps svg { width: 26px; height: 18px; fill: none; stroke: var(--ride); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.steps .walk { width: 14px; stroke: var(--ink); }
+.when-there { flex: none; text-align: right; }
+.when-there b { display: block; font: 700 24px/1 var(--number); padding-top: 4px; }
 .turns { margin-top: 8px; border-bottom: 1px solid var(--rule); }
 .turns summary { min-height: 56px; padding: 0 20px; }
 .cues { width: 100%; border-collapse: collapse; }

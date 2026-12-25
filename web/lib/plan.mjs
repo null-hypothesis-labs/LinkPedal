@@ -49,7 +49,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   }
   return {
     best, others, ride: whole, bestIsRide: best === whole, plannedAt: now,
-    note: found.options.length || !transit.length ? null : WHY_NONE[found.errors[0]] ?? `No ${WORDS(transit)} fits this trip in the next 5 hours.`,
+    note: !transit.length ? null : found.options.length ? (best === whole && !others.length ? `No ${WORDS(transit)} is worth it here. None saves you real time, climbing or riding.` : null) : WHY_NONE[found.errors[0]] ?? `No ${WORDS(transit)} fits this trip in the next 5 hours.`,
   };
 }
 

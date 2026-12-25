@@ -1,4 +1,4 @@
-import { retime, brokenTransfer, LOAD_BIKE_MIN, UNSURE_MIN } from './trip.js';
+import { retime, brokenTransfer, compared, LOAD_BIKE_MIN, UNSURE_MIN } from './trip.js';
 import { project, metresPerUnit } from './geo.js';
 import { el, svg, distance, lineColor, STREETS, INK } from './dom.js';
 import { whereOnRoute } from './follow.js';
@@ -315,17 +315,33 @@ function cueSheet(o) {
   return el('table', { class: 'cues' }, el('tbody', {}, ...rows));
 }
 
+// Each way as a row to pick: what you ride, what you board, when you get there, and what it saves.
+const SIGNS = {
+  bike: () => svg('svg', { viewBox: '0 0 30 20', role: 'img', 'aria-label': 'Ride' }, svg('path', { d: 'M7 14 11 5h9l3 9M11 5l4 9H7M15 14l5-9-1-3h4M8 3h5' }), svg('circle', { cx: 7, cy: 14, r: 4.8 }), svg('circle', { cx: 23, cy: 14, r: 4.8 })),
+  walk: () => svg('svg', { viewBox: '0 0 16 20', role: 'img', 'aria-label': 'Walk', class: 'walk' }, svg('path', { d: 'M8 7v5l-3 6M8 12l4 6M4 11l4-4 4 3' }), svg('circle', { cx: 8.5, cy: 3, r: 1.6 })),
+};
+function steps(x) {
+  const legs = [];
+  for (const l of worthShowing(x)) {
+    const last = legs.at(-1);
+    if (l.kind !== 'transit' && last?.kind === l.kind) last.minutes += l.minutes; else legs.push({ kind: l.kind, minutes: l.minutes, leg: l });
+  }
+  return el('span', { class: 'steps' }, ...legs.map(({ kind, minutes, leg }) => el('span', {},
+    kind === 'transit' ? el('b', { style: `background:${lineColor(x, leg)}` }, lineName(leg)) : SIGNS[kind](), `${Math.max(1, Math.round(minutes))}`, el('span', { class: 'visually-hidden' }, ' min, '))));
+}
 function ways(o) {
-  const { best, others, ride } = trip.result;
+  const { best, others, ride } = trip.result, now = Date.now();
   const all = [best, ...others, ride].filter((x, i, list) => x && list.findIndex((y) => y === x || key(y) === key(x)) === i);
-  return el('table', { class: 'ways' },
-    el('thead', {}, el('tr', {}, ...['Way', 'Leave', 'Arrive', 'Climb'].map((t) => el('th', { scope: 'col' }, t)))),
-    el('tbody', {}, ...all.map((x) => {
-      const mine = key(x) === key(o);
-      const name = isRide(x) ? 'Ride all the way' : x.legs.filter((l) => l.kind === 'transit').map(lineName).join(', then ');
-      return el('tr', { 'aria-current': mine && 'true' }, el('td', {}, el('button', { type: 'button', onclick: () => show(x) }, name)),
-        el('td', {}, isRide(x) && leavingNow() ? 'now' : short(x.leaveAt)), el('td', {}, short(isRide(x) && leavingNow() ? Date.now() + x.minutes * 60000 : x.arriveAt)), el('td', {}, feet(x.climbFt)));
-    })));
+  if (all.length < 2) return [];
+  return [el('h2', {}, `${all.length} ways to get there`),
+    el('ul', { class: 'ways' }, ...all.map((x) => {
+      const rides = isRide(x), byArrival = trip.when.mode === 'arrive';
+      const clock = byArrival ? x.leaveAt : rides && leavingNow() ? now + x.minutes * 60000 : x.arriveAt;
+      return el('li', {}, el('button', { type: 'button', 'aria-pressed': String(key(x) === key(o)), onclick: () => show(x) },
+        el('span', { class: 'way' }, el('strong', {}, rides ? 'Ride all the way' : `Ride + ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' + ')}`), steps(x),
+          el('small', {}, rides || !ride ? `${feet(x.climbFt)} of climbing` : compared(x, ride, trip.when.mode, now))),
+        el('span', { class: 'when-there' }, el('small', {}, byArrival ? 'Leave' : 'Arrive'), el('b', {}, short(clock)), el('small', {}, duration(x.minutes)))));
+    }))];
 }
 
 function streetKey(o) {
@@ -355,10 +371,10 @@ function draw() {
     trip.trouble && el('p', { class: 'alert bad', role: 'alert' }, trip.trouble),
     el('p', { id: 'missed', class: 'alert bad', hidden: true }, 'Plan again to get the next one.'),
     result.note && isRide(o) && el('p', { class: 'alert' }, result.note),
+    ...ways(o),
     el('div', { id: 'hill' }),
     streetKey(o),
     next && el('p', { class: 'alert' }, el('b', {}, 'If you miss it: '), next),
-    el('h2', {}, 'Every way there'), ways(o),
     el('details', { class: 'turns' }, el('summary', {}, 'Turn by turn'), cueSheet(o)),
     first && el('p', { class: 'credit' }, `The leave time includes ${LOAD_BIKE_MIN + (first.live ? 0 : UNSURE_MIN)} min to get your bike on board.`),
     el('button', { type: 'button', class: 'again', onclick: planAgain }, 'Plan again'),

@@ -64,7 +64,8 @@ The page only answers on your own computer by default. "Use my location" needs l
 ## How a plan is chosen
 - Times are weighed by how they feel: riding and waiting count 1.5 times, and each 100 ft of climbing adds 3 minutes. These are starting values, not tested with riders yet.
 - An e-bike counts riding 1.2 times and 100 ft of climbing as half a minute.
-- At most one transfer. Stops up to 15 minutes' ride away, or 30 when there is nothing closer. A hop of under 5 minutes on board has to save 5 minutes or 100 ft of climbing.
+- At most one transfer. With a transfer, stops are up to 15 minutes' ride away, or 30 when there is nothing closer. Without one, up to 30.
+- A train, bus or boat is only offered if it saves 5 minutes, 100 ft of climbing or 15 minutes of riding, next to riding all the way and next to the top pick. On a hop of under 5 minutes, saving riding alone isn't enough. A trip with a transfer is dropped if either ride is under 3 minutes.
 - "Leave in" includes 2 minutes to load the bike, and 2 more when there is no live time.
 - "Live" shows only when the agency's data is 90 seconds old or less.
 
