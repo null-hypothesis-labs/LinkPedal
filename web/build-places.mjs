@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { features } from './lib/osm.mjs';
+import { CITY } from './public/city.js';
 
 const here = import.meta.dirname;
 
@@ -121,7 +122,7 @@ for (const p of named.sort((a, b) => b.rank - a.rank)) {
   kept.set(p.name.toLowerCase(), [...same, p]);
   let near = '';
   const city = cityAt(p.at);
-  if (p.kind !== 'Neighborhood' && (city === 'Seattle' || !city)) {
+  if (p.kind !== 'Neighborhood' && (city === CITY.name || !city)) {
     let best = 2000;
     for (const a of areas) {
       const d = metres(p.at, a.at);

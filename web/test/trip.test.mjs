@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimes, retime, brokenTransfer, parts, itinerary } from '../public/trip.js';
 import { felt, choose, worthBoarding } from '../lib/choose.mjs';
-import { fromSeattle } from '../lib/time.mjs';
+import { fromCity } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
 import { makeSearch } from '../lib/places.mjs';
 import { climbFeet, dropFeet, hillLine, toOption, stopNumber, rideMinutes, howToRide, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
@@ -169,11 +169,11 @@ test('nothing to choose from gives no plan instead of an error', () => {
 });
 
 test('Seattle clock times convert in winter, summer and on the changeover day', () => {
-  assert.equal(fromSeattle('2026-12-28T08:00'), Date.parse('2026-12-28T16:00:00Z'));
-  assert.equal(fromSeattle('2027-07-01T08:00'), Date.parse('2027-07-01T15:00:00Z'));
-  assert.equal(fromSeattle('2027-03-14T08:00'), Date.parse('2027-03-14T15:00:00Z'));
-  assert.equal(fromSeattle('tomorrow'), null);
-  assert.equal(fromSeattle('2026-99-99T08:00'), null);
+  assert.equal(fromCity('2026-12-28T08:00'), Date.parse('2026-12-28T16:00:00Z'));
+  assert.equal(fromCity('2027-07-01T08:00'), Date.parse('2027-07-01T15:00:00Z'));
+  assert.equal(fromCity('2027-03-14T08:00'), Date.parse('2027-03-14T15:00:00Z'));
+  assert.equal(fromCity('tomorrow'), null);
+  assert.equal(fromCity('2026-99-99T08:00'), null);
 });
 
 test('reads the timestamp from both agencies’ real feed headers', () => {
@@ -303,7 +303,7 @@ test('a motor makes climbs quicker, but no ride averages over 12 mph or gets slo
 });
 
 test('a bike is walked across the Ballard Locks by day, never when they are closed', () => {
-  const day = (time) => howToRide('bike', fromSeattle(`2026-12-28T${time}`)).startsWith('bikeSpeed:4.47');
+  const day = (time) => howToRide('bike', fromCity(`2026-12-28T${time}`)).startsWith('bikeSpeed:4.47');
   assert.deepEqual(['06:59', '07:00', '20:29', '20:30', '23:59', '00:00'].map(day), [false, true, true, false, false, false]);
 });
 

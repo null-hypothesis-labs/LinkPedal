@@ -1,13 +1,13 @@
 // Place search over the local index. Nothing the rider types leaves this server.
 import { readFileSync } from 'node:fs';
+import { CITY } from '../public/city.js';
 
 const SHORT = {
   street: 'st', avenue: 'ave', boulevard: 'blvd', road: 'rd', drive: 'dr', place: 'pl', court: 'ct', lane: 'ln',
   parkway: 'pkwy', highway: 'hwy', terrace: 'ter', square: 'sq', north: 'n', south: 's', east: 'e', west: 'w',
   northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw', saint: 'st', mount: 'mt', university: 'univ',
 };
-const SMALL = new Set(['of', 'the', 'and', 'at', 'in', 'on', 'a', 'to', 'near', 'wa', 'washington']);
-const DOWNTOWN = { lat: 47.61, lon: -122.33 };
+const SMALL = new Set(['of', 'the', 'and', 'at', 'in', 'on', 'a', 'to', 'near', ...CITY.state]);
 
 export function words(text) {
   return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’.]/g, '')
@@ -70,7 +70,7 @@ export function makeSearch(tsv) {
   const best = (fit, list) => list.reduce((m, w) => Math.max(m, fit.get(w) ?? 0), 0);
 
   // from: the other end of the trip, so the closest branch of a chain comes first.
-  return function search(query, from = DOWNTOWN, limit = 6) {
+  return function search(query, from = CITY.centre, limit = 6) {
     const typed = words(query);
     if (!typed.length) return [];
     const joined = typed.join(' '), squashed = typed.join('');

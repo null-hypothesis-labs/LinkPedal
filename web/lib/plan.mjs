@@ -1,10 +1,11 @@
 // One request in, one recommended plan out.
 import { choose, worthBoarding, felt, BALANCED, EBIKE, LIME } from './choose.mjs';
+import { CITY } from '../public/city.js';
 import { bestStops } from './stops.mjs';
 import { brokenStations } from './elevators.mjs';
 import { usefulLimes, minutesOf, LONGEST_WALK } from './walks.mjs';
 
-const AREA = { south: 47.4, north: 47.85, west: -122.46, east: -122.1 }; // the map we loaded
+const AREA = CITY.box;
 export const inArea = (p) => p.lat >= AREA.south && p.lat <= AREA.north && p.lon >= AREA.west && p.lon <= AREA.east;
 const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 75000);
 
@@ -18,7 +19,7 @@ const WHY_NONE = {
 // when: { mode: 'now' | 'depart' | 'arrive', at: epochMs }
 // bike: 'bike' | 'ebike' | 'lime'. transit: any of 'train', 'bus', 'boat'; empty means riding only. transfers: the most allowed, or Infinity.
 export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'], transfers = Infinity }, { otp, feedTimes, streets, racks, elevators }, now = Date.now()) {
-  if (!inArea(from) || !inArea(to)) return { problem: 'This planner covers Seattle and nearby cities only. One end of this trip is outside that area.' };
+  if (!inArea(from) || !inArea(to)) return { problem: `This planner covers ${CITY.name} and nearby cities only. One end of this trip is outside that area.` };
   if (apartM(from, to) < 100) return { problem: 'You’re already there. The start and end are less than 100 yards apart.' };
 
   const door = to; // the place itself, not the closest street a bike can reach

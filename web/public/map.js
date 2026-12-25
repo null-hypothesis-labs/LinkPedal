@@ -1,4 +1,5 @@
 // Draws our own street map on a canvas, with pan, pinch and wheel zoom.
+import { CITY } from './city.js';
 import { UNITS, project, unproject, metresPerUnit } from './geo.js';
 import { INK, DIRT, rideColor, rideWidth, lineStyle, shortLine } from './dom.js';
 
@@ -39,7 +40,7 @@ export function createMap(box) {
   canvas.setAttribute('aria-label', 'Map of the trip. The same route is written out below.');
   box.prepend(canvas);
   const g = canvas.getContext('2d');
-  let [cx, cy] = project(47.625, -122.33), scale = 0.0075;
+  let [cx, cy] = project(CITY.centre.lat, CITY.centre.lon), scale = 0.0075;
   let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, limes = null, pickups = [], racks = [], moved = () => {};
   const tiles = new Map();
   const redraw = () => { if (!drawing) { drawing = true; requestAnimationFrame(() => { drawing = false; draw(); }); } };
@@ -236,7 +237,7 @@ export function createMap(box) {
 
   function clampView() {
     scale = Math.min(MAX, Math.max(MIN, scale));
-    const [x0, y0] = project(47.85, -122.455), [x1, y1] = project(47.4, -122.1);
+    const { north, south, east, west } = CITY.box, [x0, y0] = project(north, west), [x1, y1] = project(south, east);
     const hold = (c, a, b, half) => (b - a < half * 2 ? (a + b) / 2 : Math.min(b - half, Math.max(a + half, c))); // stay on the map we have
     cx = hold(cx, x0, x1, W / 2 / scale); cy = hold(cy, y0, y1, H / 2 / scale);
   }
@@ -280,7 +281,7 @@ export function createMap(box) {
     const ratio = Math.min(devicePixelRatio || 1, 2);
     [W, H] = [box.clientWidth, box.clientHeight];
     canvas.width = W * ratio; canvas.height = H * ratio;
-    if (!sized) { sized = true; scale = Math.max(scale, W / (project(47, -122.1)[0] - project(47, -122.455)[0])); clampView(); } // fill a wide screen
+    if (!sized) { sized = true; scale = Math.max(scale, W / (project(0, CITY.box.east)[0] - project(0, CITY.box.west)[0])); clampView(); } // fill a wide screen
     if (framed) frame(framed); else redraw();
   }).observe(box);
 

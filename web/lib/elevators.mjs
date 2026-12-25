@@ -1,11 +1,12 @@
+import { CITY } from '../public/city.js';
+
 // Stations where an elevator is out right now, from the agency's public alerts. A bike can't go on an escalator.
-const FEED = { id: 'st', url: 'https://s3.amazonaws.com/st-service-alerts-prod/alerts_pb.json' };
 const AHEAD = 24 * 3600000; // an outage with no end date says nothing about a trip days from now
 
 const words = (text) => text?.translation?.[0]?.text ?? '';
 
 // [{ stop, start, end }] for each platform an alert names. Alerts about escalators, or an elevator that is back, don't count.
-export function outages(feed, id = FEED.id) {
+export function outages(feed, id = CITY.alerts.feed) {
   return (feed.entity ?? []).filter(({ alert }) => {
     const title = words(alert?.header_text);
     return /\belevators?\b/i.test(title) && !/\b(restored|reopened|back in service|now (available|open|working))\b/i.test(title);
@@ -30,7 +31,7 @@ export function brokenStations(option, list, now) {
 export function makeElevators({ keepMs = 60000, fetcher = fetch } = {}) {
   let kept = null;
   const read = async () => {
-    const res = await fetcher(FEED.url, { signal: AbortSignal.timeout(2500) });
+    const res = await fetcher(CITY.alerts.url, { signal: AbortSignal.timeout(2500) });
     if (!res.ok) throw new Error(`The alerts answered ${res.status}`);
     return outages(await res.json());
   };

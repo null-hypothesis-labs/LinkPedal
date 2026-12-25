@@ -3,6 +3,7 @@ import { setTimes } from '../public/trip.js';
 import { decodeLine } from '../public/geo.js';
 import { LONGEST_WALK } from './walks.mjs';
 import { minuteOfDay } from './time.mjs';
+import { CITY } from '../public/city.js';
 
 const SINGLE_REACH = 30; // minutes of riding to or from the stop when there is no transfer
 const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
@@ -12,10 +13,9 @@ const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
 BIKES.lime = BIKES.ebike;
 // The Ballard Locks let people walk a bike across from 7 am to 9 pm. The engine doesn't know the hours. But it only walks a bike that far
 // when asked the older way, which follows engine/router-config.json. So near closing time and at night we ask the newer way, and it goes around.
-const LOCKS = { from: 7 * 60, to: 20.5 * 60 };
 export function howToRide(bike, at) {
   const [speed, way] = BIKES[bike], minute = minuteOfDay(at);
-  return minute >= LOCKS.from && minute < LOCKS.to ? `bikeSpeed:${speed},bicycleOptimisationMethod:${way}` : `bikePreferences:{speed:${speed},optimisationMethod:${way}}`;
+  return minute >= CITY.walkOnly[0] && minute < CITY.walkOnly[1] ? `bikeSpeed:${speed},bicycleOptimisationMethod:${way}` : `bikePreferences:{speed:${speed},optimisationMethod:${way}}`;
 }
 // A Lime is picked up on the street and left before boarding. The engine keeps to Lime's no-riding and no-parking areas.
 // Scooters come in as bikes named “scooter”, see engine/start.sh.
@@ -145,7 +145,7 @@ const toStops = (l) => (l.intermediateEstimatedCalls ?? []).map((c) => ({ name: 
 const spot = (q) => q && { stop: q.id, lat: q.latitude, lon: q.longitude };
 const onFoot = (o) => o.legs.reduce((n, l) => n + (l.kind === 'walk' ? l.minutes : 0), 0);
 // King County Metro prints this number on its bus stop signs. Other agencies' ids mean nothing to a rider.
-export const stopNumber = (id) => /^kcm:(\d+)$/.exec(id ?? '')?.[1] ?? '';
+export const stopNumber = (id) => (id?.startsWith(`${CITY.stopSigns}:`) ? /:(\d+)$/.exec(id)?.[1] ?? '' : '');
 
 function serviceName(line) {
   const soundTransit = line.id.startsWith('st:');

@@ -13,11 +13,11 @@ import { makeParking } from './lib/parking.mjs';
 import { makeElevators } from './lib/elevators.mjs';
 import { plan, skippedHill, inArea } from './lib/plan.mjs';
 import { makeStreets } from './lib/streets.mjs';
-import { fromSeattle } from './lib/time.mjs';
+import { fromCity } from './lib/time.mjs';
 
 const here = import.meta.dirname;
 const FILES = { '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/icon.png': ['icon.png', 'image/png'] };
-for (const f of ['app.js', 'dom.js', 'follow.js', 'geo.js', 'hill.js', 'map.js', 'scene.js', 'trip.js']) FILES[`/${f}`] = [f, 'text/javascript'];
+for (const f of ['app.js', 'city.js', 'dom.js', 'follow.js', 'geo.js', 'hill.js', 'map.js', 'scene.js', 'trip.js']) FILES[`/${f}`] = [f, 'text/javascript'];
 const HEADERS = {
   'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -30,7 +30,7 @@ function readPoint(p) {
 }
 function readWhen(w) {
   if (w?.mode === 'depart' || w?.mode === 'arrive') {
-    const at = fromSeattle(String(w.time ?? ''));
+    const at = fromCity(String(w.time ?? ''));
     if (at === null) throw new BadRequest('Pick a date and time.');
     return { mode: w.mode, at };
   }

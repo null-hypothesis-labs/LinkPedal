@@ -1,8 +1,8 @@
 // Where Limes are parked right now, from Lime's public feed. Kept for a minute, as the feed asks.
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
+import { CITY } from '../public/city.js';
 
-const LIME = 'https://data.lime.bike/api/partners/v2/gbfs/seattle/free_bike_status';
 const squeeze = promisify(gzip);
 
 // [[lat, lon, 1 for a scooter or 0 for a bike]], leaving out any that are taken or out of service. Positions are good to about a metre.
@@ -15,7 +15,7 @@ export const offStations = (feed) => ({ ...feed, data: { ...feed.data, bikes: fe
 export function makeLimes({ keepMs = 60000, fetcher = fetch } = {}) {
   let kept = null;
   async function read() {
-    const res = await fetcher(LIME, { signal: AbortSignal.timeout(8000) });
+    const res = await fetcher(CITY.sharedBikes, { signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error(`Lime answered ${res.status}`);
     const feed = await res.json();
     const [map, engine] = await Promise.all([freeLimes(feed), offStations(feed)].map((x) => squeeze(JSON.stringify(x))));

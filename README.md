@@ -99,6 +99,9 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 - "Leave in" includes a minute and a half of spare time to get from the street to the platform or stop. A change always leaves at least 2 minutes on top of the ride between stops. When one bus only changes its number, you stay on, and it isn't counted as a transfer.
 - "Live" shows only when the agency's data is 90 seconds old or less.
 
+## Another city
+What belongs to Seattle on the app's side is in `web/public/city.js`: its name, time zone, map edges and feeds. The engine's side is in `engine/`: the files in `get-data.sh`, the agencies in `build-config.json`, the live feeds in `router-config.json` and the shared bikes in `start.sh`. No second city has been tried yet, and bike share with docks isn't supported.
+
 ## Data sources
 - Map: [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, through [Geofabrik](https://download.geofabrik.de/)
 - Schedules: Sound Transit and King County Metro

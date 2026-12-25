@@ -1,3 +1,4 @@
+import { CITY } from './city.js';
 import { retime, brokenTransfer, parts, itinerary } from './trip.js';
 import { project, metresPerUnit } from './geo.js';
 import { el, svg, distance, lineStyle, rideLine, isLane, shortLine, INK } from './dom.js';
@@ -8,7 +9,7 @@ import { playScene } from './scene.js';
 
 const $ = (id) => document.getElementById(id);
 const map = createMap($('map'));
-const clock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
+const clock = new Intl.DateTimeFormat('en-US', { timeZone: CITY.timeZone, hour: 'numeric', minute: '2-digit' });
 const time = (ms) => clock.format(ms);
 const short = (ms) => time(ms).replace(/ [AP]M/, '');
 const REFRESH_MS = 30000;
@@ -84,7 +85,7 @@ function picker(id) {
       if (turn !== asked) return; // a newer search is on its way
       if (takeFirst && found.length) return pick(found[0]);
       show(found, true);
-      note(found.length ? '' : `Nothing called “${text}” around Seattle. Try the street address.`);
+      note(found.length ? '' : `Nothing called “${text}” around ${CITY.name}. Try the street address.`);
     } catch (error) { if (turn === asked) note(error.message); }
   }
   input.addEventListener('input', () => { chosen[id] = null; highlight(-1); clearTimeout(timer); timer = setTimeout(find, 120); });
@@ -163,8 +164,8 @@ showLimes();
 function showWhen() {
   const later = form.elements.when.value !== 'now';
   $('later').hidden = !later;
-  if (later && !($('date').value && $('time').value)) { // an hour from now, in Seattle
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  if (later && !($('date').value && $('time').value)) { // an hour from now, in the city
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: CITY.timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
       .formatToParts(Date.now() + 3600000).map((x) => [x.type, x.value]));
     $('date').value ||= `${p.year}-${p.month}-${p.day}`;
     $('time').value ||= `${p.hour}:${p.minute}`;
@@ -192,7 +193,7 @@ function nameFilters() {
   const { bike, transit, maxTransfers } = choices(), mode = form.elements.when.value;
   const rides = transit.length === 3 ? 'all transit' : transit.join(', ');
   const [, month, date] = $('date').value.split('-').map(Number), [hour, minute] = $('time').value.split(':');
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(Date.now()) === $('date').value;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: CITY.timeZone }).format(Date.now()) === $('date').value;
   const when = `${mode === 'arrive' ? 'By ' : ''}${today ? '' : `${month}/${date}, `}${hour % 12 || 12}${minute === '00' && !today ? '' : `:${minute}`} ${hour < 12 ? 'AM' : 'PM'}`;
   const names = [{ bike: 'My bike', ebike: 'E-bike', lime: 'Lime' }[bike], rides ? rides[0].toUpperCase() + rides.slice(1) : 'No transit', maxTransfers === null ? 'Transfers' : maxTransfers === 1 ? '1 transfer' : `${maxTransfers || 'No'} transfers`, mode === 'now' ? 'Now' : when];
   FILTERS[2].hidden = !transit.length;
