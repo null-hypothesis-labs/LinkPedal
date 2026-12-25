@@ -1,3 +1,4 @@
+import { freeLimes } from '../lib/limes.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimes, retime, brokenTransfer, parts, itinerary } from '../public/trip.js';
@@ -25,26 +26,26 @@ function option({ ride = 0, onBoard = 0, wait = 0, climb = 0, idle = 0, stop = '
   return { legs, rideMin: ride, onBoardMin: onBoard, waitMin: wait, climbFt: climb, idleMin: idle, transfers, rail: rail && onBoard > 0, live, minutes, elapsedMin: minutes + idle, leaveAt: at(idle), arriveAt: at(idle + minutes) };
 }
 
-test('leave time counts the ride and 1 min to reach the platform or stop', () => {
+test('leave time counts the ride and a minute and a half to reach the platform or stop', () => {
   const live = setTimes({ legs: [bike(6), train(20, 42), bike(4)] });
-  assert.equal(live.leaveAt, at(13));
+  assert.equal(live.leaveAt, at(12.5));
   assert.equal(live.arriveAt, at(46));
-  assert.equal(live.minutes, 33);
-  assert.equal(setTimes({ legs: [bike(6), train(20, 42, { live: false })] }).leaveAt, at(13));
+  assert.equal(live.minutes, 33.5);
+  assert.equal(setTimes({ legs: [bike(6), train(20, 42, { live: false })] }).leaveAt, at(12.5));
 });
 
 test('a delay moves the leave time and the arrival', () => {
   const o = setTimes({ legs: [bike(6), train(20, 42), bike(4)] });
   const later = retime(o, { a: { departAt: at(25), arriveAt: at(47), live: true } });
-  assert.equal(later.leaveAt, at(18));
+  assert.equal(later.leaveAt, at(17.5));
   assert.equal(later.arriveAt, at(51));
-  assert.equal(o.leaveAt, at(13), 'the original plan is untouched');
+  assert.equal(o.leaveAt, at(12.5), 'the original plan is untouched');
 });
 
 test('when live times drop out, the plan keeps its time but stops saying Live', () => {
   const o = setTimes({ legs: [bike(6), train(20, 42)] });
   const later = retime(o, { a: { departAt: at(20), arriveAt: at(42), live: false } });
-  assert.deepEqual([later.leaveAt, later.live], [at(13), false]);
+  assert.deepEqual([later.leaveAt, later.live], [at(12.5), false]);
 });
 
 test('a delay that breaks a transfer is caught', () => {
@@ -251,6 +252,18 @@ test('navigation catches up when the location dropped out while boarding', () =>
   assert.deepEqual(advance(o, { leg: 0, aboard: false }, spot, at(2)), { leg: 0, aboard: false }, 'the bus hasn’t come yet');
 });
 
+test('a bus that changes its number while you stay on is not a transfer', () => {
+  const iso = (m) => new Date(at(m)).toISOString();
+  const bus = (code, from, to, stay) => ({ id: code, mode: 'bus', duration: (to - from) * 60, line: { id: 'kcm:1', publicCode: code, transportMode: 'bus' }, fromPlace: { name: `S${from}` }, toPlace: { name: `S${to}` }, expectedStartTime: iso(from), expectedEndTime: iso(to), interchangeFrom: stay ? { staySeated: true } : null });
+  const o = toOption({ legs: [bus('131', 10, 20), bus('28', 20, 22, true)] }, () => false);
+  assert.equal(o.transfers, 0);
+  assert.deepEqual(o.legs.map((l) => [l.service, l.line]), [['Bus', '131'], ['Bus', '28']]);
+  assert.equal(itinerary(o).find((s) => s.leaves).stay, true);
+  assert.equal(brokenTransfer({ legs: [o.legs[0], { ...o.legs[1], departAt: at(19) }] }), false);
+  assert.equal(toOption({ legs: [bus('131', 10, 20), bus('28', 22, 30)] }, () => false).transfers, 1);
+  assert.deepEqual(advance(o, { leg: 0, aboard: true }, null, at(20.8)), { leg: 1, aboard: true }, 'still on board, not waiting again');
+});
+
 test('navigation says when a bus is missed, will be missed, or the rider is off the route', () => {
   const o = journey();
   assert.equal(guide(o, { leg: 1, aboard: false }, [47.6099, -122.3], at(14)).kind, 'missed');
@@ -289,6 +302,11 @@ test('Lime searches both kinds, keeps rides near a Lime, and can leave out trans
   await otp.trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'lime', transit: ['bus'], transfers: 0 }, {}, T);
   assert.equal(asked.length, 4);
   assert.ok(asked.every((q) => q.includes('maximumTransfers:1')) && asked.some((q) => q.includes('egressMode:foot')));
+});
+
+test('only Limes that are free right now go on the map', () => {
+  const lime = (more) => ({ lat: 47.6123456, lon: -122.3, is_reserved: false, is_disabled: false, vehicle_type: 'scooter', ...more });
+  assert.deepEqual(freeLimes({ data: { bikes: [lime(), lime({ is_reserved: true }), lime({ is_disabled: true }), lime({ vehicle_type: 'e-bike' })] } }), [[47.61235, -122.3, 1], [47.61235, -122.3, 0]]);
 });
 
 test('an e-bike makes a hill count for less', () => {
@@ -360,14 +378,11 @@ test('changing is one step with both times, and names the next stop when it diff
   assert.deepEqual([cross.some((s) => s.kind === 'walk'), cross.find((s) => s.name === 'B').changeAt], [false, 'C']);
 });
 
-test('a tiny ride between two trains or buses is left out, but not at either end or on a Lime', () => {
+test('a ride under 2 minutes between two buses is left out, but not at either end or on a Lime', () => {
   const trip = (minutes, lime) => setTimes({ legs: [{ ...bike(1), miles: 0.2 }, train(20, 42), { ...bike(minutes), miles: 0.2, lime }, train(50, 60, { from: 'C', to: 'D' }), { ...bike(1), miles: 0.2 }] });
   const kinds = (o) => parts(o).map((p) => p.kind).join(' ');
   assert.equal(kinds(trip(1.9)), 'bike transit transit bike');
   assert.equal(kinds(trip(2)), 'bike transit bike transit bike');
-  const buses = (minutes) => { const o = trip(minutes); for (const l of o.legs) if (l.kind === 'transit') l.service = 'Bus'; return o; };
-  assert.equal(kinds(buses(1.4)), 'bike transit transit bike');
-  assert.equal(kinds(buses(1.5)), 'bike transit bike transit bike');
   assert.equal(kinds(trip(1, 'bike')), 'bike transit bike transit bike');
   assert.equal(brokenTransfer(setTimes({ legs: [train(20, 42), bike(1.5), train(43, 60)] })), true, 'the time still counts');
 });

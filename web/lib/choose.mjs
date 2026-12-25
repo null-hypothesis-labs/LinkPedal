@@ -21,13 +21,20 @@ export const helps = (o, than, w = BALANCED, times = 1) => than.elapsedMin - o.e
   || than.climbFt - o.climbFt >= w.saveFt * times
   || than.rideMin - o.rideMin >= WORTH.saveRideMin * times;
 
+// Minutes on board each time you get on. A bus that changes its number while you stay on is one ride.
+function onBoard(o) {
+  const out = [];
+  for (const l of o.legs) if (l.kind === 'transit') { if (l.stay && out.length) out[out.length - 1] += l.minutes; else out.push(l.minutes); }
+  return out;
+}
+
 // Boarding has to beat riding all the way. On a hop of under 5 minutes, less riding alone isn't enough.
 export function worthBoarding(o, ride, w = BALANCED) {
   // Loading a bike twice, once for a minute or two on board, is never worth it.
-  if (o.transfers && o.legs.some((l) => l.kind === 'transit' && l.minutes < WORTH.transferLeg)) return false;
+  if (o.transfers && onBoard(o).some((m) => m < WORTH.transferLeg)) return false;
   if (!ride) return true;
   if (o.elapsedMin > ride.elapsedMin * w.slowest) return false;
-  if (o.legs.every((l) => l.kind !== 'transit' || l.minutes >= WORTH.onBoard)) return helps(o, ride, w);
+  if (onBoard(o).every((m) => m >= WORTH.onBoard)) return helps(o, ride, w);
   return helps({ ...o, rideMin: ride.rideMin }, ride, w);
 }
 

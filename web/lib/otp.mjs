@@ -19,7 +19,7 @@ const TRANSIT = { train: ['rail', 'tram', 'metro'], bus: ['bus'], boat: ['water'
 const STOPS = 'intermediateEstimatedCalls{expectedArrivalTime quay{name latitude longitude}}';
 const LEG = `id mode duration distance realtime expectedStartTime expectedEndTime
   line{id publicCode transportMode} fromEstimatedCall{destinationDisplay{frontText}}
-  rentedBike fromPlace{name quay{id}} toPlace{name} ${STOPS} pointsOnLink{points} elevationProfile{distance elevation}
+  interchangeFrom{staySeated} rentedBike fromPlace{name quay{id}} toPlace{name} ${STOPS} pointsOnLink{points} elevationProfile{distance elevation}
   steps{streetName relativeDirection distance bogusName latitude longitude}`;
 
 const point = (p) => `{coordinates:{latitude:${p.lat},longitude:${p.lon}}}`;
@@ -45,10 +45,11 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     // The engine’s “maximumTransfers” counts rides, so 2 means one transfer. Allowed more, it can leave out a near-equal trip with fewer, so ask for those too.
     const limits = [transfers + 1, 3, 2].filter((n, i) => i === 0 || n < transfers + 1);
     const search = (name, rides, reach, start = 'bicycle', end = start) => `${name}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},${rides === Infinity ? '' : `maximumTransfers:${rides},`}boardSlackDefault:120,
+      arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},${rides === Infinity ? '' : `maximumTransfers:${rides},`}boardSlackDefault:120,transferSlack:0,
       ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:${start},duration:"PT${reach}M"}],
       modes:{accessMode:${start},egressMode:${end},transportModes:[${modes}]})
       {routingErrors{code} tripPatterns{legs{${LEG}}}}`;
+    // boardSlack leaves 2 minutes at every boarding. The engine would add 2 more at each change, so transferSlack is off.
     // The engine adds a second bus sooner than a longer ride, so also ask for one-ride trips with more riding at each end.
     // With a Lime, the far end is either a walk or another Lime.
     const searches = bike === 'lime' ? limits.flatMap((n, i) => LIMES.flatMap((k) => [search(`${k}${i}`, n, rideMin, k), search(`${k}_walk${i}`, n, rideMin, k, 'foot')]))
@@ -112,6 +113,7 @@ export function toOption(pattern, isLive, bike = 'bike') {
     const points = decodeLine(l.pointsOnLink?.points ?? '');
     if (l.line) {
       return {
+        stay: l.interchangeFrom?.staySeated || undefined, // the same bus, going on under a new number
         kind: 'transit', id: l.id, service: serviceName(l.line), line: l.line.publicCode ?? '',
         toward: l.fromEstimatedCall?.destinationDisplay?.frontText ?? '',
         from: l.fromPlace.name, to: l.toPlace.name, stopId: stopNumber(l.fromPlace.quay?.id), stops: toStops(l),
@@ -130,7 +132,7 @@ export function toOption(pattern, isLive, bike = 'bike') {
   const option = {
     legs, rideMin: sum('bike', (l) => l.minutes), onBoardMin: sum('transit', (l) => l.minutes),
     miles: sum('bike', (l) => l.miles), climbFt: sum('bike', (l) => l.climbFt), dropFt: sum('bike', (l) => l.dropFt),
-    transfers: Math.max(0, transit.length - 1), rail: transit.length > 0 && transit.every((l) => l.service !== 'Bus'),
+    transfers: Math.max(0, transit.filter((l) => !l.stay).length - 1), rail: transit.length > 0 && transit.every((l) => l.service !== 'Bus'),
     minutes: legs.reduce((n, l) => n + l.minutes, 0),
   };
   setTimes(option);

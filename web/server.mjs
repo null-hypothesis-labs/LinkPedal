@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadSearch } from './lib/places.mjs';
 import { makeFeeds } from './lib/feeds.mjs';
+import { makeLimes } from './lib/limes.mjs';
 import { makeOtp } from './lib/otp.mjs';
 import { plan, skippedHill, inArea } from './lib/plan.mjs';
 import { makeStreets } from './lib/streets.mjs';
@@ -44,7 +45,7 @@ async function readBody(req) {
   try { return JSON.parse(text) ?? {}; } catch { throw new BadRequest('That request isn’t readable.'); }
 }
 
-export function makeServer({ search, otp, feedTimes, streets }) {
+export function makeServer({ search, otp, feedTimes, limes, streets }) {
   const api = {
     '/api/search': async ({ text, near }) => ({
       places: search(String(text ?? '').slice(0, 100), near && inArea(readPoint(near)) ? readPoint(near) : undefined),
@@ -66,6 +67,11 @@ export function makeServer({ search, otp, feedTimes, streets }) {
     try {
       if (req.method === 'POST' && Object.hasOwn(api, path)) return json(200, await api[path](await readBody(req)));
       if (req.method === 'GET' && Object.hasOwn(FILES, path)) return send(200, FILES[path][1], await readFile(join(here, 'public', FILES[path][0])));
+      if (req.method === 'GET' && path === '/limes') {
+        const list = await limes().catch(() => null);
+        if (!list) return json(503, { problem: 'Lime isn’t answering.' });
+        return res.writeHead(200, { ...HEADERS, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' }).end(list);
+      }
       const tile = req.method === 'GET' && path.match(/^\/map\/(far|\d{1,5}_\d{1,5})$/);
       if (tile) {
         const data = await readFile(join(here, 'data/map', `${tile[1]}.json.gz`)).catch(() => null);
@@ -89,7 +95,8 @@ if (import.meta.main) {
   }
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST ?? '127.0.0.1'; // only this computer, unless HOST says otherwise
-  const feedTimes = makeFeeds(join(here, '../engine/router-config.json'));
+  const config = join(here, '../engine/router-config.json');
+  const feedTimes = makeFeeds(config);
   const otp = makeOtp(process.env.OTP_URL ?? 'http://localhost:8080/otp/transmodel/v3');
-  makeServer({ search: loadSearch(index), otp, feedTimes, streets: makeStreets(join(here, 'data/map')) }).listen(port, host, () => console.log(`LinkPedal is at http://localhost:${port}/`));
+  makeServer({ search: loadSearch(index), otp, feedTimes, limes: makeLimes(config), streets: makeStreets(join(here, 'data/map')) }).listen(port, host, () => console.log(`LinkPedal is at http://localhost:${port}/`));
 }

@@ -6,6 +6,8 @@ const C = { land: '#ffffff', water: '#cde5ee', park: '#e1eed2', road: '#e2e4e7',
 const FAR = 0.017, MIN = 0.0016, MAX = 1.6; // screen pixels to one map unit
 // Street widths in pixels at three zooms: 0.02, 0.1 and 0.5 pixels a unit
 const WIDTH = { 0: [2.6, 6, 18], 1: [2, 6, 18], 2: [1.5, 5, 16], 3: [1, 4, 14], 4: [0.4, 2.6, 12], 5: [0, 1, 6], 6: [0.5, 1.6, 4], 7: [0, 0.7, 2.5], 9: [0.8, 1.4, 2.5] };
+const LIME = '#c3f000', SCOOTER = new Path2D('M17 2h4l3 11.5M21.5 5 24 14M8 16h10l5-6M3.4 16a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0M22.4 16a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0');
+const BIKE = new Path2D('M7 14 11 5h9l3 9M11 5l4 9H7M15 14l5-9-1-3h4M8 3h5M2.2 14a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0M18.2 14a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0');
 const FONT = '"Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif-condensed, sans-serif';
 
 const widthAt = (type, scale) => {
@@ -37,7 +39,7 @@ export function createMap(box) {
   box.prepend(canvas);
   const g = canvas.getContext('2d');
   let [cx, cy] = project(47.625, -122.33), scale = 0.0075;
-  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, moved = () => {};
+  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, limes = null, moved = () => {};
   const tiles = new Map();
   const redraw = () => { if (!drawing) { drawing = true; requestAnimationFrame(() => { drawing = false; draw(); }); } };
 
@@ -106,6 +108,19 @@ export function createMap(box) {
   function route(points, from, to) {
     g.beginPath();
     for (let i = from; i <= to; i++) { const x = sx(points[i][0]), y = sy(points[i][1]); if (i === from) g.moveTo(x, y); else g.lineTo(x, y); }
+  }
+  // Limes to pick up: dots from afar, one for all the Limes around it, and small signs up close.
+  function drawLimes() {
+    const near = scale > 0.2, size = 2 ** Math.round(Math.log2((near ? 26 : scale > 0.05 ? 34 : 44) / scale)), r = near ? 11 : scale > 0.05 ? 4.5 : 3, seen = new Set();
+    for (const [ux, uy, scooter] of limes) {
+      const x = sx(ux), y = sy(uy);
+      if (x < -r || x > W + r || y < -r || y > H + r) continue;
+      const cell = `${Math.floor(ux / size)}_${Math.floor(uy / size)}`; // tied to the ground, so dots don't jump as the map moves
+      if (seen.has(cell)) continue;
+      seen.add(cell);
+      g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = LIME; g.fill(); g.strokeStyle = near ? INK : '#5c7a00'; g.lineWidth = near ? 1.5 : 1; g.stroke();
+      if (near) { g.save(); g.translate(x - 8.4, y - 5.6); g.scale(0.56, 0.56); g.strokeStyle = INK; g.lineWidth = 2.4; g.stroke(scooter ? SCOOTER : BIKE); g.restore(); }
+    }
   }
   function drawChoices() { // every way in grey, until one is picked
     for (const [color, width] of [['#fff', 8], ['#6b7178', 4]]) for (const line of choices) { route(line, 0, line.length - 1); g.strokeStyle = color; g.lineWidth = width; g.stroke(); }
@@ -184,6 +199,7 @@ export function createMap(box) {
       if (!ready && far) layer([[far, ...far.origin]]);
       layer(parts);
     } else if (far) layer([[far, ...far.origin]]);
+    if (limes) drawLimes();
     if (trip) drawTrip(); else drawChoices();
     marks(...ends);
     if (here) {
@@ -271,6 +287,7 @@ export function createMap(box) {
       if (here && follow) { framed = null; [cx, cy] = here; scale = Math.max(scale, 0.28); clampView(); }
       redraw();
     },
+    setLimes(list) { limes = list && list.map(([lat, lon, scooter]) => [...project(lat, lon), scooter]); redraw(); },
     showSpot([lat, lon]) { framed = null; [cx, cy] = project(lat, lon); scale = 0.42; clampView(); redraw(); },
     showAll() { if (trip) frame(framed = [...trip.legs.flatMap((l) => l.line), ...ends.filter(Boolean)]); },
     view: () => ({ at: unproject(cx, cy), scale }),

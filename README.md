@@ -57,12 +57,13 @@ The page only answers on your own computer by default. "Use my location" needs l
 - Search by place, address, street, corner, city or initials. Typos are fine. It uses OpenStreetMap data on your own computer.
 - Your bike, an e-bike or a Lime, and any mix of Train (Link, Sounder, streetcars), Bus and Boat (King County Water Taxi), with any number of transfers or at most 0, 1, 2 or 3.
 - Lime (first version): walks you to a bike or scooter that is there now, keeps to Lime's no-riding and no-parking areas, and leaves it before you board, since shared bikes aren't allowed on trains and buses. It doesn't know prices, slow areas, or whether one will still be there.
+- With Lime picked, the map shows the Limes that are free, updated every minute. Zoomed out, one dot stands for all the Limes around it.
 - A street map drawn from the same data, with no outside map service.
 - Each block of a ride is graded: bike lane or path, quiet, or busy. Dark green is a bike lane or path, light green a quiet street, red a busy road, and a brown band means it isn't paved. Buses are yellow, trains blue.
 - Change the places, bike, transit or time on the results page; it plans again by itself.
 - One row for each way there, with its total time, arrival, uphill feet and a tiny hill line. The line shows only what you ride, with a gap where you walk or a train, bus or boat carries you, and all lines share one height scale. Tap it and the details open inside it.
 - Each trip has its own page of steps: where you get on, how many stops, where you get off or change, and each turn of the ride.
-- A ride of under a minute and a half between two buses, or 2 minutes when a train or boat is involved, is shown as a change, not a ride. Its time still counts, and navigation still guides you there.
+- A ride of under 2 minutes between two buses or trains is shown as a change, not a ride. Its time still counts, and navigation still guides you there.
 - A bar and a hill chart, both drawn to scale by time, with feet up, feet down and the hill a train or bus carries you over.
 - "Start" guides you through the trip while the page is open: the next turn, when to wait, how many stops are left and where to get off, on screen and aloud. In the Link tunnel it goes by the clock. If you leave the route it finds a new way.
 
@@ -72,7 +73,7 @@ The page only answers on your own computer by default. "Use my location" needs l
 - The engine slows an e-bike on hills almost like a bike with no motor, so 2 minutes come off for each 100 ft, down to an average of 12 mph. This is an estimate, not yet checked against real rides.
 - Transfers are unlimited unless you set a most. From the second one on, each extra transfer has to save 5 minutes, 100 ft of climbing or 15 minutes of riding, next to every trip with fewer. With transfers, stops are up to 15 minutes' ride away, or 30 when there is nothing closer. Without one, up to 30.
 - A train, bus or boat is only offered if it saves 5 minutes, 100 ft of climbing or 15 minutes of riding, next to riding all the way and next to the top pick. On a hop of under 5 minutes, saving riding alone isn't enough. A trip with a transfer is dropped if any ride is under 3 minutes.
-- "Leave in" includes 1 minute to get from the street to the platform or stop.
+- "Leave in" includes a minute and a half of spare time to get from the street to the platform or stop. A change always leaves at least 2 minutes on top of the ride between stops. When one bus only changes its number, you stay on, and it isn't counted as a transfer.
 - "Live" shows only when the agency's data is 90 seconds old or less.
 
 ## Data sources

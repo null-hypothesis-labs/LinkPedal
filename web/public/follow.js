@@ -42,7 +42,7 @@ export function begin(option, spot) {
 export function advance(option, state, spot, now, spotAt = now) {
   let { leg: i, aboard } = state;
   const { legs } = option, fresh = spot && now - spotAt < STALE_MS;
-  for (; i < legs.length; i++, aboard = false) {
+  for (; i < legs.length; i++, aboard = Boolean(legs[i]?.stay)) { // still on the same bus when only its number changes
     const leg = legs[i];
     if (leg.points.length < 2 && leg.kind !== 'transit') continue;
     if (leg.kind === 'transit') {

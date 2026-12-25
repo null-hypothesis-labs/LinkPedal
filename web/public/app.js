@@ -140,6 +140,26 @@ const choices = () => ({ bike: form.elements.bike.value, transit: [...form.query
 }
 const setScene = playScene($('scene'));
 setScene(choices());
+
+// Free Limes on the map, only while Lime is picked and the map can be seen. A list over 5 minutes old is taken off.
+let limesAt = 0;
+async function showLimes() {
+  if (choices().bike !== 'lime') { limesAt = 0; return map.setLimes(null); }
+  if (document.hidden || !$('map').clientWidth || Date.now() - limesAt < 55000) return;
+  const was = limesAt, now = limesAt = Date.now();
+  try {
+    const res = await fetch('/limes', { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error('no list');
+    const list = await res.json();
+    if (choices().bike === 'lime') map.setLimes(list);
+  } catch {
+    if (limesAt === now) limesAt = was;
+    if (now - was > 300000) map.setLimes(null);
+  }
+}
+setInterval(showLimes, 60000);
+document.addEventListener('visibilitychange', showLimes);
+showLimes();
 function showWhen() {
   const later = form.elements.when.value !== 'now';
   $('later').hidden = !later;
@@ -154,7 +174,7 @@ showWhen(); // the browser may bring back an earlier choice
 form.addEventListener('change', (e) => {
   if (e.target.name === 'when') showWhen();
   if (['bike', 'transfers'].includes(e.target.name) || (e.target.name === 'when' && e.target.value === 'now')) openFilter(null);
-  if (['bike', 'transit', 'transfers'].includes(e.target.name)) { saved.write('choices', choices()); setScene(choices()); }
+  if (['bike', 'transit', 'transfers'].includes(e.target.name)) { saved.write('choices', choices()); setScene(choices()); showLimes(); }
   if (!e.target.closest('.ends')) { nameFilters(); replan(); }
 });
 
@@ -220,6 +240,7 @@ async function findTrip(ask) {
     clearInterval(ticking); clearInterval(refreshing);
     $('answer').hidden = false;
     document.body.classList.remove('home');
+    showLimes();
     map.setEnds(ask.from, ask.to);
     show(ways.length === 1 ? 0 : null); // with a choice to make, nothing is opened for you
     if (!stay) { scrollTo(0, 0); $('answer').focus({ preventScroll: true }); }
@@ -380,7 +401,7 @@ function stepList(o) {
       const end = i === steps.length - 1;
       return el('li', { class: 'stop', style: `--above:${color(steps[i - 1])};--below:${color(steps[i + 1])}` },
         el('span', { id: i === 0 ? 'starts' : end && 'ends', class: `at${s.leg?.live ? ' live' : ''}` }, short(s.at)), el('i', {}),
-        el('div', {}, el('b', {}, placeName(s.name)), s.leaves && el('p', {}, `Change ${s.changeAt ? `at ${s.changeAt}` : 'here'}, leaves ${short(s.leaves)}`)));
+        el('div', {}, el('b', {}, placeName(s.name)), s.leaves && el('p', {}, s.stay ? `Stay on, it becomes ${lineName(steps[i + 1].leg)}` : `Change ${s.changeAt ? `at ${s.changeAt}` : 'here'}, leaves ${short(s.leaves)}`)));
     }
     const { leg } = s, time = duration(leg.minutes), row = (icon, ...inside) => el('li', { class: s.kind, style: `--above:${color(s)};--below:${color(s)}` }, el('span', { class: 'signs' }, icon), el('i', {}), el('div', {}, ...inside));
     if (s.kind !== 'transit') {
@@ -558,6 +579,7 @@ function moment(now, view) {
   if (view.kind === 'wait') return { sign: VEHICLE(leg.service), big: view.minutes ? `${view.minutes} min` : 'Now', text: `Wait for ${lineName(leg)}${leg.toward ? ` to ${leg.toward}` : ''}`, stamp: `wait ${i}`, say: `Wait for ${lineName(leg)}${leg.toward ? ` to ${leg.toward}` : ''}. It leaves at ${short(leg.departAt)}.` };
   if (view.kind === 'aboard') {
     const last = view.stops === 1;
+    if (after?.stay) return { sign: VEHICLE(leg.service), big: 'Stay on', text: `It becomes ${lineName(after)} at ${leg.to}`, stamp: `stay ${i}`, say: `Stay on. It becomes ${lineName(after)}.` };
     return { sign: VEHICLE(leg.service), big: last ? 'Next stop' : `${view.stops} stops`, text: `Get off at ${leg.to}`, stamp: `aboard ${i} ${last}`, say: last ? `Get off at the next stop, ${leg.to}.` : `Stay on for ${view.stops} stops. Get off at ${leg.to}.` };
   }
   if (view.kind === 'lost') return { big: distance(view.miles), text: 'Off the route', bad: true, stamp: `lost ${i}`, say: 'You are off the route.' };
