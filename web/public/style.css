@@ -37,8 +37,12 @@ button, select, summary { cursor: pointer; }
 .going .tools { bottom: calc(88px + env(safe-area-inset-bottom)); }
 
 /* The home page */
-#home h1 { padding: calc(20px + env(safe-area-inset-top)) 20px 0; font: 700 24px/1.2 var(--text); letter-spacing: -.02em; }
-#scene { display: block; width: 100%; height: auto; overflow: hidden; fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+/* The search sits at the bottom, in reach of a thumb, and the drawing takes the room above it. While you type it moves to the top, clear of the keyboard. */
+.home #home { display: flex; flex-direction: column; min-height: 100svh; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+.home.typing #home > :is(h1, #scene) { display: none; }
+.home.typing form { padding-top: calc(16px + env(safe-area-inset-top)); }
+#home h1 { padding: calc(24px + env(safe-area-inset-top)) 20px 12px; font: 700 34px/1.1 var(--text); letter-spacing: -.03em; }
+#scene { display: block; flex: 1 1 0; width: 100%; min-height: 110px; max-height: 330px; margin-top: auto; overflow: hidden; fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 #scene .solid { fill: var(--ink); }
 #scene .bus { transform: translate(-150px, 230px); }
 #scene .rider { transform: translate(200px, 230px) scale(.8); stroke: #e14a20; stroke-width: 5.4; }
@@ -113,6 +117,7 @@ body:not(.home) #back { grid-column: 1; margin: 0; display: grid; place-items: c
 #answer { transition: opacity .15s; }
 #answer.busy { opacity: .4; }
 .credit { padding: 18px 20px 28px; font-size: 13px; color: var(--quiet); }
+.home .credit span { display: none; }
 
 /* The answer: one quiet row for each way. Tap one and its details open inside it. */
 #answer { padding-top: 14px; outline: none; }
@@ -165,11 +170,12 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 #bar small { font-size: 13px; }
 #bar svg { flex: none; width: 26px; height: 18px; fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 #bar svg.walk { width: 14px; }
-.acts { display: flex; gap: 8px; margin: 16px 0 10px; }
-.start { min-height: 50px; padding: 0 20px; background: var(--ink); color: #fff; border: 0; border-radius: var(--round); font-size: 17px; font-weight: 600; }
+.acts { display: flex; flex-direction: column-reverse; margin: 16px 0 4px; }
+.start { min-height: 58px; padding: 0 20px; background: var(--accent); color: #fff; border: 0; border-radius: var(--round); font-size: 21px; font-weight: 600; }
 #answer > .start { position: sticky; bottom: 12px; display: block; width: calc(100% - 40px); margin: 8px 20px 0; }
-#see-steps { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; background: var(--accent); color: #fff; border: 0; border-radius: var(--round); font-size: 17px; font-weight: 600; }
-#see-steps::after { content: ""; width: 8px; height: 8px; border: solid #fff; border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
+#see-steps { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; background: none; color: var(--quiet); border: 0; border-radius: var(--round); font-size: 15px; font-weight: 600; }
+#see-steps:only-child { margin-bottom: 10px; background: var(--box); color: var(--ink); }
+#see-steps::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
 /* Step by step: times on the left, one line down the middle, places and rides on the right. */
 #steps { list-style: none; padding: 6px 20px 8px; }
 #steps > li { display: grid; grid-template-columns: 46px 18px minmax(0, 1fr); gap: 0 10px; font-size: 15px; }
@@ -197,10 +203,11 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 
 @media (max-width: 350px) {
   form { padding-left: 16px; padding-right: 16px; } fieldset, #later { gap: 6px; } fieldset span { gap: 5px; padding: 0 5px; font-size: 15px; } #later input { padding: 0 8px; font-size: 15px; }
+  .home #filters { gap: 6px; } .home #filters button { gap: 4px; padding: 0 5px; font-size: 15px; }
   .ways { padding: 0 12px; } .signs svg { width: 19px; } .tiny { width: 54px; } .ways .when { gap: 0 8px; } .signs b { padding: 2px 5px; font-size: 14px; }
   }
 @media (max-width: 859px) {
-  .home #map { display: none; }
+  .home #map, .home .credit { display: none; }
   .going #map { position: fixed; inset: 0; z-index: 10; height: auto; }
   .going main { visibility: hidden; }
   body { display: flex; flex-direction: column; }
@@ -211,4 +218,7 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
   body { display: grid; grid-template-columns: 420px 1fr; height: 100vh; overflow: hidden; }
   main { position: relative; grid-area: 1 / 1; overflow-y: auto; border-right: 1px solid var(--rule); }
   #map { grid-area: 1 / 2; height: 100vh; }
+  .home main { display: flex; flex-direction: column; }
+  .home #home { flex: 1; min-height: 0; padding-bottom: 0; }
+  .home .credit { padding: 12px 20px 14px; }
 }

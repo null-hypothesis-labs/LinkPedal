@@ -65,7 +65,7 @@ function picker(id) {
   function highlight(i) {
     active = i;
     [...list.children].forEach((li, n) => li.setAttribute('aria-selected', String(n === i)));
-    if (i >= 0) input.setAttribute('aria-activedescendant', `${id}-${i}`);
+    if (i >= 0) input.setAttribute('aria-activedescendant', `${id}-${i}`); else input.removeAttribute('aria-activedescendant');
   }
   function show(found, first) {
     places = found;
@@ -87,7 +87,7 @@ function picker(id) {
       note(found.length ? '' : `Nothing called “${text}” around Seattle. Try the street address.`);
     } catch (error) { if (turn === asked) note(error.message); }
   }
-  input.addEventListener('input', () => { chosen[id] = null; clearTimeout(timer); timer = setTimeout(find, 120); });
+  input.addEventListener('input', () => { chosen[id] = null; highlight(-1); clearTimeout(timer); timer = setTimeout(find, 120); });
   input.addEventListener('focus', () => { input.select(); if (!input.value) show(saved.read('recent', []), false); });
   input.addEventListener('blur', () => { close(); if (onResults() && !chosen[id]) set(trip[id]); }); // left half typed: put the trip's place back
   input.addEventListener('keydown', (e) => {
@@ -100,6 +100,12 @@ function picker(id) {
   return { pick, set };
 }
 const pickers = { from: picker('from'), to: picker('to') };
+// The page moves only after the tap that ended the typing has landed, so the button under the finger doesn't slide away.
+$('form').addEventListener('focusin', (e) => { if (e.target.getAttribute('role') === 'combobox') document.body.classList.add('typing'); });
+let pressed = false;
+for (const [type, on] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) addEventListener(type, () => { pressed = on; if (!on) settle(); }, true);
+$('form').addEventListener('focusout', settle);
+function settle() { setTimeout(() => { if (!pressed && document.activeElement?.getAttribute('role') !== 'combobox') document.body.classList.remove('typing'); }, 60); }
 
 $('swap').addEventListener('click', () => {
   const { from, to } = chosen;
