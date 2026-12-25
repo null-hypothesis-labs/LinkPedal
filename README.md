@@ -57,9 +57,9 @@ The page only answers on your own computer by default. "Use my location" needs l
 - Search by place, address, street, corner, city or initials. Typos are fine. It uses OpenStreetMap data on your own computer.
 - Your bike or an e-bike, and any mix of Train (Link, Sounder, streetcars), Bus and Boat (King County Water Taxi).
 - A street map drawn from the same data, with no outside map service.
-- Each block of a ride is graded: bike path or protected lane, painted lane, quiet street, busy road, or footpath. Dots mean it isn't paved.
+- Each block of a ride is graded: bike lane or path, quiet, or busy. Dark green is a bike lane or path, light green a quiet street, red a busy road, and a brown band means it isn't paved. Buses are yellow, trains blue.
 - Change the places, bike, transit or time on the results page; it plans again by itself.
-- Each way there is a bar drawn to scale, with its total time, arrival and uphill feet side by side.
+- One row for each way there, with its total time, arrival and uphill feet. Tap it and the details open inside it.
 - A hill chart with feet up and feet down, the hill a train or bus carries you over, and the uphill you save next to riding. Downhill never counts as saved.
 - "Follow me" shows where you are and your next turn while the page is open.
 

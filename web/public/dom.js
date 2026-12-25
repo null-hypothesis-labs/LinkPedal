@@ -14,17 +14,19 @@ export const svg = (tag, props = {}, ...children) => build(document.createElemen
 
 export const distance = (miles) => (miles < 0.095 ? `${Math.max(10, Math.round(miles * 528) * 10)} ft` : `${miles.toFixed(1)} mi`);
 
-// Each train, bus or boat on a trip gets its own colour, the same on the map, the chart and the turn list.
-export const LINES = ['#00705a', '#8a2f9b', '#9a4a00'];
-export const lineColor = (option, leg) => LINES[option.legs.filter((l) => l.kind === 'transit').indexOf(leg) % LINES.length];
+// Buses are yellow, trains blue and boats purple: the same on the map, the chart and the turn list.
+export const INK = '#0b0b0c';
+const BUS = { color: '#ffc61a', text: INK }, BOAT = { color: '#7b3fa8', text: '#fff' }, TRAIN = { color: '#1a56c4', text: '#fff' };
+export const lineStyle = (leg) => (leg.service === 'Bus' ? BUS : leg.service === 'Water Taxi' ? BOAT : TRAIN);
 export const shortLine = (leg) => leg.line.replace(/ Line$/, '');
 
-// How each kind of street is drawn, on the map, the hill chart and the key. Thicker means more room for you.
-export const INK = '#0b0b0c', RIDE = '#1040d8', BUSY = '#e1001f';
-export const STREETS = {
-  path: { label: 'bike path or protected lane', color: RIDE, width: 8 },
-  lane: { label: 'painted bike lane', color: RIDE, width: 5 },
-  calm: { label: 'quiet street', color: RIDE, width: 2.5 },
-  busy: { label: 'busy road, no bike lane', color: BUSY, width: 4 },
-  walk: { label: 'footpath or sidewalk', color: INK, width: 2 },
-};
+// How a ride is drawn, on the map, the hill chart and the key: dark green on a bike lane or path, light green on a quiet
+// street, red on a busy road. Where it isn't paved, the line sits on a brown band.
+export const RIDE = '#0b7a3e', DIRT = '#8f6234';
+export const isLane = (kind) => kind === 'path' || kind === 'lane';
+export const rideColor = (kind) => (isLane(kind) ? RIDE : kind === 'busy' ? '#d9281e' : '#6cc77a');
+export const rideWidth = (kind) => (isLane(kind) ? 7 : 5);
+export function rideLine(x1, x2, y, kind, paved) {
+  const line = (stroke, width) => svg('line', { x1, x2, y1: y, y2: y, stroke, 'stroke-width': width });
+  return [!paved && line(DIRT, rideWidth(kind) + 5), line(rideColor(kind), rideWidth(kind))].filter(Boolean);
+}

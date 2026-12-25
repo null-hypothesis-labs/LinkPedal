@@ -1,6 +1,6 @@
 // Draws our own street map on a canvas, with pan, pinch and wheel zoom.
 import { UNITS, project, unproject } from './geo.js';
-import { STREETS, INK, lineColor, shortLine } from './dom.js';
+import { INK, DIRT, rideColor, rideWidth, lineStyle, shortLine } from './dom.js';
 
 const C = { land: '#ffffff', water: '#cde5ee', park: '#e1eed2', road: '#e2e4e7', edge: '#d3d6da', main: '#fbf0cb', mainEdge: '#e3d6a6', freeway: '#f5dc9d', path: '#b3c3f3', foot: '#dedad1' };
 const FAR = 0.017, MIN = 0.0016, MAX = 1.6; // screen pixels to one map unit
@@ -107,22 +107,26 @@ export function createMap(box) {
     g.beginPath();
     for (let i = from; i <= to; i++) { const x = sx(points[i][0]), y = sy(points[i][1]); if (i === from) g.moveTo(x, y); else g.lineTo(x, y); }
   }
+  function drawChoices() { // every way in grey, until one is picked
+    for (const [color, width] of [['#fff', 8], ['#6b7178', 4]]) for (const line of choices) { route(line, 0, line.length - 1); g.strokeStyle = color; g.lineWidth = width; g.stroke(); }
+  }
   function drawTrip() {
     g.lineJoin = 'round';
     for (const l of trip.legs) {
       if (l.kind !== 'transit' || !l.line.length) continue;
       route(l.line, 0, l.line.length - 1);
       g.lineCap = 'round'; g.strokeStyle = '#fff'; g.lineWidth = 9; g.stroke();
-      g.strokeStyle = l.color; g.lineWidth = 5; g.stroke();
+      g.strokeStyle = INK; g.lineWidth = 7; g.stroke(); // a dark edge, so yellow stands out on the map
+      g.strokeStyle = l.color; g.lineWidth = 4.5; g.stroke();
     }
     for (const l of trip.legs) {
       if (l.kind === 'transit' || !l.line.length) continue;
       g.lineCap = 'round'; route(l.line, 0, l.line.length - 1); g.strokeStyle = '#fff'; g.lineWidth = 12; g.stroke();
       for (const r of l.streets ?? [{ kind: 'calm', paved: true, from: 0, to: l.line.length - 1 }]) {
-        const s = STREETS[r.kind];
-        route(l.line, r.from, r.to); g.strokeStyle = s.color; g.lineWidth = s.width;
-        if (!r.paved) { g.setLineDash([0.1, s.width + 4]); g.lineWidth = Math.max(4, s.width); }
-        g.stroke(); g.setLineDash([]);
+        const stroke = (color, width) => { g.strokeStyle = color; g.lineWidth = width; g.stroke(); };
+        route(l.line, r.from, r.to);
+        if (!r.paved) stroke(DIRT, rideWidth(r.kind) + 6);
+        stroke(rideColor(r.kind), rideWidth(r.kind));
       }
     }
     for (const { at: [x, y], name } of trip.stops) {
@@ -145,7 +149,7 @@ export function createMap(box) {
       if (long < w * 2 + 24 || taken.some(([a, b, c, d]) => Math.abs(x - a) < w + c && Math.abs(y - b) < 11 + d)) continue;
       taken.push([x, y, w, 11]);
       g.fillStyle = l.color; g.fillRect(x - w, y - 10, w * 2, 20);
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(l.sign, x, y + 1);
+      g.fillStyle = l.text; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(l.sign, x, y + 1);
     }
   }
   // Stop names go beside, above or below the stop, wherever there's room.
@@ -162,7 +166,7 @@ export function createMap(box) {
       if ([[x + w + 15, y], [x - w - 15, y], [x, y - 20], [x, y + 20], [x + w * 0.7, y - 20], [x - w * 0.7, y + 20]].some(([a, b]) => a - w > 4 && a + w < W - 4 && b > 10 && b < H - 10 && label(name, a, b, 14, { weight: 700 }))) done.add(name);
     }
   }
-  let ends = [null, null];
+  let ends = [null, null], choices = [];
 
   function draw() {
     const ratio = Math.min(devicePixelRatio || 1, 2);
@@ -179,7 +183,7 @@ export function createMap(box) {
       if (!ready && far) layer([[far, ...far.origin]]);
       layer(parts);
     } else if (far) layer([[far, ...far.origin]]);
-    if (trip) drawTrip();
+    if (trip) drawTrip(); else drawChoices();
     marks(...ends);
     if (here) {
       const x = sx(here[0]), y = sy(here[1]);
@@ -250,12 +254,14 @@ export function createMap(box) {
       if (both.length === 2) frame(framed = both); else if (both.length) { framed = null; [cx, cy] = both[0]; scale = 0.05; clampView(); }
       redraw();
     },
-    setTrip(option) {
+    setTrip(option, ways = []) {
+      choices = ways.flatMap((o) => o.legs).filter((l) => l.points.length > 1).map((l) => l.points.map((p) => project(...p)));
       trip = option && {
-        legs: option.legs.map((l) => ({ kind: l.kind, streets: l.streets, color: lineColor(option, l), sign: l.kind === 'transit' ? shortLine(l) : '', line: l.points.map((p) => project(...p)) })),
+        legs: option.legs.map((l) => ({ kind: l.kind, streets: l.streets, ...lineStyle(l), sign: l.kind === 'transit' ? shortLine(l) : '', line: l.points.map((p) => project(...p)) })),
         stops: option.legs.filter((l) => l.kind === 'transit' && l.points.length).flatMap((l) => [{ name: l.from, at: project(...l.points[0]) }, { name: l.to, at: project(...l.points.at(-1)) }]),
       };
-      if (trip) frame(framed = [...trip.legs.flatMap((l) => l.line), ...ends.filter(Boolean)]);
+      const seen = trip ? trip.legs.flatMap((l) => l.line) : choices.flat();
+      if (seen.length) frame(framed = [...seen, ...ends.filter(Boolean)]);
       redraw();
     },
     setHere(position, follow) {

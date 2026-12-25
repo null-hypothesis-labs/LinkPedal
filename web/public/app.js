@@ -1,6 +1,6 @@
-import { retime, brokenTransfer, uphillSaved, timeline, LOAD_BIKE_MIN, UNSURE_MIN } from './trip.js';
+import { retime, brokenTransfer, uphillSaved, timeline } from './trip.js';
 import { project, metresPerUnit } from './geo.js';
-import { el, svg, distance, lineColor, STREETS, INK } from './dom.js';
+import { el, svg, distance, lineStyle, rideLine, isLane, INK } from './dom.js';
 import { whereOnRoute } from './follow.js';
 import { createMap } from './map.js';
 import { hillChart } from './hill.js';
@@ -9,7 +9,6 @@ import { playScene } from './scene.js';
 const $ = (id) => document.getElementById(id);
 const map = createMap($('map'));
 const clock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
-const day = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', weekday: 'long', month: 'long', day: 'numeric' });
 const time = (ms) => clock.format(ms);
 const short = (ms) => time(ms).replace(/ [AP]M/, '');
 const REFRESH_MS = 30000;
@@ -164,9 +163,10 @@ function openFilter(button) {
 for (const b of FILTERS) b.addEventListener('click', () => openFilter(b));
 function nameFilters() {
   const { bike, transit } = choices(), mode = form.elements.when.value;
-  const rides = transit.join(', ');
-  const [hour, minute] = $('time').value.split(':'); // the day is written under the first instruction
-  const when = `${mode === 'arrive' ? 'By ' : ''}${hour % 12 || 12}:${minute} ${hour < 12 ? 'AM' : 'PM'}`;
+  const rides = transit.length === 3 ? 'all transit' : transit.join(', ');
+  const [, month, date] = $('date').value.split('-').map(Number), [hour, minute] = $('time').value.split(':');
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(Date.now()) === $('date').value;
+  const when = `${mode === 'arrive' ? 'By ' : ''}${today ? '' : `${month}/${date}, `}${hour % 12 || 12}${minute === '00' && !today ? '' : `:${minute}`} ${hour < 12 ? 'AM' : 'PM'}`;
   const names = [bike === 'ebike' ? 'E-bike' : 'My bike', rides ? rides[0].toUpperCase() + rides.slice(1) : 'No transit', mode === 'now' ? 'Now' : when];
   FILTERS.forEach((b, i) => b.replaceChildren(el('span', {}, names[i]), svg('svg', { viewBox: '0 0 14 14', 'aria-hidden': 'true' }, svg('path', { d: 'M2.5 5 7 9.5 11.5 5' }))));
 }
@@ -187,7 +187,8 @@ function ask() {
 }
 
 // ---- The answer ----
-let trip = null; // what was asked, plus { result, shown, updatedAt, trouble }
+let trip = null; // what was asked, plus { result, ways, open, updatedAt, trouble }. open is the way tapped, or null
+const shown = () => (trip && trip.open !== null ? trip.ways[trip.open] : null);
 let ticking, refreshing;
 const hills = new Map(); // the hills skipped, by station pair
 
@@ -204,12 +205,15 @@ async function findTrip(ask) {
     if (turn !== asking) return; // a newer search is on its way
     if (result.problem) { noAnswer(); return note(result.problem); }
     remember(ask.from); remember(ask.to);
-    trip = { ...ask, result, shown: result.best, updatedAt: result.plannedAt };
+    const ways = [result.best, ...result.others, result.ride].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
+    trip = { ...ask, result, ways, open: null, updatedAt: result.plannedAt };
+    $('answer').dataset.open = ''; // a new trip starts with its turn list closed
     clearInterval(ticking); clearInterval(refreshing);
     $('answer').hidden = false;
     document.body.classList.remove('home');
     map.setEnds(ask.from, ask.to);
-    show(result.best, stay);
+    show(ways.length === 1 ? 0 : null); // with a choice to make, nothing is opened for you
+    if (!stay) { scrollTo(0, 0); $('answer').focus({ preventScroll: true }); }
     ticking = setInterval(tick, 1000);
     refreshing = setInterval(refresh, REFRESH_MS);
   } catch (error) { if (turn === asking) { noAnswer(); note(error.message); } } finally {
@@ -233,12 +237,15 @@ $('back').addEventListener('click', () => {
   document.body.classList.add('home');
   scrollTo(0, 0);
 });
-function show(o, stay = false) {
-  trip.shown = o; trip.trouble = null;
-  draw(); map.setTrip(o); getHills(o);
-  if (stay) return; // changing the search in place keeps your spot
-  scrollTo(0, 0); document.querySelector('main').scrollTo(0, 0);
-  $('leave').focus({ preventScroll: true });
+function show(i) {
+  trip.open = i; trip.trouble = null;
+  const o = shown();
+  draw(); map.setTrip(o, trip.ways);
+  if (o) getHills(o);
+}
+function toggle(i) {
+  show(trip.open === i ? null : i);
+  $(`way-${i}`).scrollIntoView({ block: 'nearest' });
 }
 
 const isRide = (o) => !o.legs.some((l) => l.kind === 'transit');
@@ -263,12 +270,11 @@ async function getHills(o) {
     return [[`${l.from}>${l.to}`, { from: end(before, true, l.points[0]), to: end(after, false, l.points.at(-1)), bike: trip.bike }]];
   });
   await Promise.all(wanted.map(async ([name, ask]) => { try { hills.set(name, await post('/api/hill', ask)); } catch { /* the chart still works without it */ } }));
-  if (wanted.length && trip.shown === o) drawHill();
+  if (wanted.length && shown()) drawHill();
 }
 
 function leaveText(o, now) {
   if (leavingNow()) {
-    if (isRide(o)) return { above: 'No waiting', big: isRide(trip.result.best) ? 'Just ride' : 'Ride now', words: true };
     const left = Math.floor((o.leaveAt - now) / 60000);
     if (left < -1) return { above: 'This one has gone', big: 'Missed', words: true, missed: true };
     if (left < 1) return { above: 'Time to go', big: 'Leave now', words: true };
@@ -277,40 +283,35 @@ function leaveText(o, now) {
   const [big, unit] = time(o.leaveAt).split(' ');
   return { above: 'Leave at', big, unit };
 }
-function statusText(o, now) {
-  if (isRide(o)) return { text: leavingNow() ? 'Go when you like.' : day.format(o.leaveAt) };
-  const age = Math.round((now - trip.updatedAt) / 1000);
-  if (o.live && age <= 90) return { text: `Live time, checked ${age < 5 ? 'just now' : `${age} s ago`}`, live: true };
-  return { text: leavingNow() ? `Scheduled time only, so we added ${UNSURE_MIN} min` : `Scheduled, ${day.format(o.leaveAt)}` };
-}
+// The clock beside each way: when you arrive, or when to leave if you asked to arrive by a time.
+const rowClock = (x, now) => (trip.when.mode === 'arrive' ? `Leave ${short(x.leaveAt)}` : `Arrive ${short(isRide(x) && leavingNow() ? now + x.minutes * 60000 : x.arriveAt)}`);
 function tick() {
-  const now = Date.now(), o = trip.shown, leave = leaveText(o, now), status = statusText(o, now);
-  const stamp = JSON.stringify(leave);
+  const now = Date.now(), o = shown();
+  trip.ways.forEach((x, i) => { $(`clock-${i}`).textContent = rowClock(x, now); });
+  if (!o || !$('leave')) return;
+  const leave = leaveText(o, now), stamp = JSON.stringify(leave);
   if ($('leave').dataset.stamp !== stamp) {
     $('leave').dataset.stamp = stamp;
     $('leave').replaceChildren(`${leave.above} `, el('b', { class: leave.words && 'words' }, leave.big, leave.unit && el('small', {}, ` ${leave.unit}`)));
   }
-  $('status').textContent = status.text;
-  $('status').classList.toggle('live', Boolean(status.live));
-  if ($('arrive')) $('arrive').textContent = short(isRide(o) && leavingNow() ? now + o.minutes * 60000 : o.arriveAt);
+  $('live').hidden = !(o.live && now - trip.updatedAt <= 90000);
   $('missed').hidden = !leave.missed;
 }
 
 let busy = false;
 async function refresh() {
-  const o = trip.shown, ids = o.legs.filter((l) => l.id).map((l) => l.id);
+  const was = trip, ids = trip.ways.flatMap((o) => o.legs.filter((l) => l.id).map((l) => l.id));
   if (busy || !ids.length || !leavingNow() || document.hidden) return;
   busy = true;
   try {
-    const { updates, at: checked } = await post('/api/refresh', { ids });
-    if (trip.shown !== o) return;
-    trip.shown = retime(o, updates);
-    if (trip.result.best === o) trip.result.best = trip.shown;
-    trip.result.others = trip.result.others.map((x) => (x === o ? trip.shown : x));
+    const { updates, at: checked } = await post('/api/refresh', { ids: [...new Set(ids)] });
+    if (trip !== was) return;
+    trip.ways = trip.ways.map((o) => (isRide(o) ? o : retime(o, updates)));
     trip.updatedAt = checked;
-    trip.trouble = ids.some((id) => updates[id]?.cancelled) ? 'This trip was cancelled. Plan again for the next best way.' : brokenTransfer(trip.shown) ? 'A delay means you’d miss the transfer. Plan again for the next best way.' : null;
+    const o = shown();
+    trip.trouble = !o ? null : o.legs.some((l) => updates[l.id]?.cancelled) ? 'This trip was cancelled. Plan again.' : brokenTransfer(o) ? 'A delay means you’d miss the transfer. Plan again.' : null;
     draw();
-  } catch { /* keep the last times; the label falls back to Scheduled after 90 seconds */ } finally { busy = false; }
+  } catch { /* keep the last times; the Live label goes away after 90 seconds */ } finally { busy = false; }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && trip && !$('answer').hidden) { tick(); refresh(); } });
 
@@ -326,7 +327,6 @@ async function planAgain(e) {
 // Which stop to ride to first: the one instruction that matters most.
 function goTo(o) {
   const legs = worthShowing(o), i = legs.findIndex((l) => l.kind === 'transit');
-  if (i < 0) return `Ride ${distance(o.miles)} all the way`;
   if (!i) return `Board at ${legs[0].from}`;
   const before = legs.slice(0, i);
   return `${before.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} ${duration(before.reduce((n, l) => n + l.minutes, 0))} to ${legs[i].from}`;
@@ -352,7 +352,7 @@ function cueSheet(o) {
   const rows = [];
   for (const l of worthShowing(o)) {
     if (l.kind === 'transit') {
-      rows.push(el('tr', { class: 'aboard', style: `--line:${lineColor(o, l)}` }, el('td', {}, short(l.departAt)), el('td', { colspan: 2 }, el('b', {}, `${lineName(l)}${l.toward ? ` to ${l.toward}` : ''}`),
+      rows.push(el('tr', { class: 'aboard', style: `--line:${lineStyle(l).color}` }, el('td', {}, short(l.departAt)), el('td', { colspan: 2 }, el('b', {}, `${lineName(l)}${l.toward ? ` to ${l.toward}` : ''}`),
         el('p', {}, `Board at ${l.from}`), el('p', {}, `Off at ${l.to}, ${time(l.arriveAt)}`))));
       continue;
     }
@@ -367,85 +367,86 @@ function cueSheet(o) {
   return el('table', { class: 'cues' }, el('tbody', {}, ...rows));
 }
 
-// Each way as a row to pick: what you ride, what you board, when you get there, and what it saves.
+// The parts of a trip as small signs.
 const SIGNS = {
   bike: () => svg('svg', { viewBox: '0 0 30 20', role: 'img', 'aria-label': 'Ride' }, svg('path', { d: 'M7 14 11 5h9l3 9M11 5l4 9H7M15 14l5-9-1-3h4M8 3h5' }), svg('circle', { cx: 7, cy: 14, r: 4.8 }), svg('circle', { cx: 23, cy: 14, r: 4.8 })),
   walk: () => svg('svg', { viewBox: '0 0 16 20', role: 'img', 'aria-label': 'Walk', class: 'walk' }, svg('path', { d: 'M8 7v5l-3 6M8 12l4 6M4 11l4-4 4 3' }), svg('circle', { cx: 8.5, cy: 3, r: 1.6 })),
 };
-// One bar per way, all drawn to the same scale: a longer bar is a longer trip.
-function bar(x, longest) {
-  return el('span', { class: 'bar', style: `width:${((x.minutes / longest) * 100).toFixed(1)}%` }, ...timeline(x).map(({ kind, minutes, leg }) => el('span', { class: kind, style: `flex-grow:${minutes.toFixed(1)}` },
-    el('b', { style: kind === 'transit' && `background:${lineColor(x, leg)}` }, kind === 'transit' ? lineName(leg) : SIGNS[kind]?.()), kind !== 'wait' && `${Math.max(1, Math.round(minutes))} min`)));
+const paint = (leg) => `background:${lineStyle(leg).color};color:${lineStyle(leg).text}`;
+const signs = (x) => el('span', { class: 'signs' }, ...timeline(x).filter((t) => t.kind !== 'wait').map(({ kind, leg }) => (kind === 'transit' ? el('b', { style: paint(leg) }, leg.service === 'Link' ? leg.line : lineName(leg)) : SIGNS[kind]())));
+const slope = (d) => svg('svg', { viewBox: '0 0 20 20', class: 'slope', 'aria-hidden': 'true' }, svg('path', { d }));
+const UP = 'M3 16 16 4M7 4h9v9', DOWN = 'M3 4 16 16M16 7v9H7';
+
+// Each part of the trip, as wide as the time it takes.
+function bar(x) {
+  return el('div', { class: 'bar' }, ...timeline(x).map(({ kind, minutes, leg }) => el('span', { class: kind, style: `flex-grow:${minutes.toFixed(1)}` },
+    el('b', { style: kind === 'transit' && paint(leg) }, kind === 'transit' ? lineName(leg) : SIGNS[kind]?.()), kind !== 'wait' && `${Math.max(1, Math.round(minutes))} min`)));
 }
-function ways(o) {
-  const { best, others, ride } = trip.result, now = Date.now(), byArrival = trip.when.mode === 'arrive';
-  const all = [best, ...others, ride].filter((x, i, list) => x && list.findIndex((y) => y === x || key(y) === key(x)) === i);
-  if (all.length < 2) return [];
-  const longest = Math.max(...all.map((x) => x.minutes)), head = byArrival ? 'Leave' : 'Arrive';
-  return [el('h2', {}, `${all.length} ways to get there`),
-    el('div', { class: 'way-head', 'aria-hidden': 'true' }, el('span', {}, 'Total'), el('span', {}, head), el('span', {}, 'Uphill')),
-    el('ul', { class: 'ways' }, ...all.map((x) => {
-      const rides = isRide(x), on = key(x) === key(o);
-      const clock = short(byArrival ? x.leaveAt : rides && leavingNow() ? now + x.minutes * 60000 : x.arriveAt);
-      const name = rides ? 'Ride all the way' : `Ride and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
-      return el('li', {}, el('button', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${name}. ${duration(x.minutes)}, ${head.toLowerCase()} ${clock}, ${feet(x.climbFt)} uphill`, onclick: () => show(x) },
-        el('strong', {}, duration(x.minutes)), el('strong', { id: on && !byArrival && 'arrive' }, clock), el('strong', {}, feet(x.climbFt)), bar(x, longest)));
-    }))];
+// One row for each way. Tap it and the details open inside it.
+function way(x, i) {
+  const open = trip.open === i, name = isRide(x) ? 'Ride all the way' : `Ride and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
+  return el('li', { class: open && 'open' },
+    el('button', { type: 'button', id: `way-${i}`, 'aria-expanded': String(open), 'aria-controls': open && 'details', onclick: () => toggle(i) },
+      el('span', { class: 'visually-hidden' }, `${name}, `), el('strong', {}, duration(x.minutes)), el('span', { id: `clock-${i}`, class: 'clock' }, rowClock(x, Date.now())),
+      signs(x), el('span', { class: 'up' }, slope(UP), feet(x.climbFt), el('span', { class: 'visually-hidden' }, ' uphill'))),
+    open && el('div', { id: 'details' }, ...details(x)));
 }
 
 // Uphill, downhill, and what this way saves next to riding.
 function rise(o) {
-  const arrow = (d) => svg('svg', { viewBox: '0 0 20 20', 'aria-hidden': 'true' }, svg('path', { d }));
   const { ride } = trip.result, saves = ride && !isRide(o) && uphillSaved(o, ride);
   return el('p', { class: 'rise' },
-    el('span', {}, arrow('M3 16 16 4M7 4h9v9'), el('b', {}, feet(o.climbFt)), 'up'),
-    el('span', {}, arrow('M3 4 16 16M16 7v9H7'), el('b', {}, feet(o.dropFt)), 'down'),
+    el('span', {}, slope(UP), el('b', {}, feet(o.climbFt)), 'up'),
+    el('span', {}, slope(DOWN), el('b', {}, feet(o.dropFt)), 'down'),
     saves && el('span', { class: saves.feet > 0 ? 'saved' : 'same' }, saves.feet !== 0 && el('b', {}, feet(Math.abs(saves.feet))), saves.text));
 }
 
 // What the ride is like, in one line that also explains the strip under the chart.
 function streetKey(o) {
-  const sums = { lanes: 0, calm: 0, busy: 0, walk: 0, loose: 0 };
-  for (const l of o.legs) for (const r of l.streets ?? []) { sums[r.kind === 'path' || r.kind === 'lane' ? 'lanes' : r.kind] += r.miles; if (!r.paved) sums.loose += r.miles; }
-  const kinds = [['lanes', 'bike lane', STREETS.path], ['calm', 'quiet', STREETS.calm], ['busy', 'busy road', STREETS.busy], ['walk', 'footpath', STREETS.walk], ['loose', 'unpaved', { color: INK, width: 5, dash: '5 4' }]].filter(([k]) => sums[k] > 0.03);
-  return kinds.length > 0 && el('ul', { class: 'key' }, ...kinds.map(([k, label, s]) => el('li', {},
-    svg('svg', { viewBox: '0 0 18 10', 'aria-hidden': 'true' }, svg('line', { x1: 0, x2: 18, y1: 5, y2: 5, stroke: s.color, 'stroke-width': s.width, 'stroke-dasharray': s.dash })), `${distance(sums[k])} ${label}`)));
+  const sums = { lane: 0, quiet: 0, busy: 0, loose: 0 };
+  for (const l of o.legs) for (const r of l.streets ?? []) { sums[isLane(r.kind) ? 'lane' : r.kind === 'busy' ? 'busy' : 'quiet'] += r.miles; if (!r.paved) sums.loose += r.miles; }
+  const kinds = [['lane', 'bike lane', 'lane', true], ['quiet', 'quiet', 'calm', true], ['busy', 'busy', 'busy', true], ['loose', 'unpaved', 'calm', false]].filter(([k]) => sums[k] > 0.03);
+  return kinds.length > 0 && el('ul', { class: 'key' }, ...kinds.map(([k, label, kind, paved]) => el('li', {},
+    svg('svg', { viewBox: '0 0 26 12', 'aria-hidden': 'true' }, ...rideLine(0, 26, 6, kind, paved)), `${distance(sums[k])} ${label}`)));
 }
 function drawHill() {
-  const o = trip.shown;
+  const o = shown();
   const skipped = new Map(o.legs.filter((l) => l.kind === 'transit').map((l) => [l, hills.get(`${l.from}>${l.to}`)]));
   $('hill').replaceChildren(hillChart(o, skipped, $('hill').clientWidth || 375));
 }
 
-function draw() {
-  const { result, shown: o } = trip;
+// What opens inside a way: when to leave, the parts, the hills, the streets and the turns.
+function details(o) {
   const first = o.legs.find((l) => l.kind === 'transit');
-  const next = o.next && `${lineName({ ...first, line: o.next.line })} at ${time(o.next.departAt)}, arriving ${time(o.next.arriveAt)}`;
-  const list = ways(o);
-  const parts = [
-    el('div', { class: 'plate' }, el('h1', { id: 'leave', tabindex: '-1' }),
-      !list.length && el('dl', {}, el('dt', {}, 'Arrive'), el('dd', { id: 'arrive' }), el('dt', {}, 'In all'), el('dd', {}, duration(o.minutes)))),
-    el('p', { class: 'first' }, goTo(o), el('span', { id: 'status' })),
+  return [
     trip.trouble && el('p', { class: 'alert bad', role: 'alert' }, trip.trouble),
     el('p', { id: 'missed', class: 'alert bad', hidden: true }, 'Plan again to get the next one.'),
-    result.note && isRide(o) && el('p', { class: 'alert' }, result.note),
-    ...list,
-    el('h2', {}, 'The hills'),
+    first && el('p', { id: 'leave' }),
+    first && el('p', { class: 'first' }, goTo(o), el('span', { id: 'live', hidden: true }, 'Live')),
+    first && bar(o),
     rise(o),
     el('div', { id: 'hill' }),
     streetKey(o),
-    next && el('p', { class: 'alert' }, el('b', {}, 'If you miss it: '), next),
-    el('details', { class: 'turns' }, el('summary', {}, 'Turn by turn'), cueSheet(o),
-      first && el('p', { class: 'credit' }, `The leave time includes ${LOAD_BIKE_MIN + (first.live ? 0 : UNSURE_MIN)} min to get your bike on board.`)),
+    o.next && el('p', { class: 'next' }, `Next: ${lineName({ ...first, line: o.next.line })} at ${short(o.next.departAt)}, arrive ${short(o.next.arriveAt)}`),
+    el('details', { class: 'turns' }, el('summary', {}, 'Turn by turn'), cueSheet(o)),
+  ].filter(Boolean);
+}
+function draw() {
+  const turns = $('answer').querySelector('.turns')?.open, wasOpen = $('answer').dataset.open === String(trip.open), focus = $('answer').contains(document.activeElement) && document.activeElement.id;
+  $('answer').dataset.open = trip.open;
+  $('answer').replaceChildren(...[
+    el('h2', { class: 'visually-hidden' }, trip.ways.length === 1 ? 'One way to get there' : `${trip.ways.length} ways to get there`),
+    trip.result.note && el('p', { class: 'alert' }, trip.result.note),
+    el('ul', { class: 'ways' }, ...trip.ways.map(way)),
     el('button', { type: 'button', class: 'again', onclick: planAgain }, 'Plan again'),
-  ];
-  const open = [...$('answer').querySelectorAll('details[open]')].map((d) => d.className);
-  $('answer').replaceChildren(...parts.filter(Boolean));
-  for (const d of $('answer').querySelectorAll('details')) d.open = open.includes(d.className);
-  drawHill(); tick();
+  ].filter(Boolean));
+  if (turns && wasOpen) $('answer').querySelector('.turns').open = true;
+  if (focus) $(focus)?.focus({ preventScroll: true });
+  if (shown()) drawHill();
+  tick();
 }
 
-addEventListener('resize', () => { if (trip && !$('answer').hidden) drawHill(); });
+addEventListener('resize', () => { if (shown() && !$('answer').hidden) drawHill(); });
 
 // ---- Following along ----
 let watching = null, awake = null, centred = true;
@@ -475,8 +476,8 @@ let lastSpot = null;
 function onSpot(spot) {
   lastSpot = spot;
   map.setHere(spot, centred);
-  if (!trip || $('answer').hidden) return;
-  const now = whereOnRoute(trip.shown, spot);
+  if (!shown() || $('answer').hidden) { $('turn').hidden = true; return; }
+  const now = whereOnRoute(shown(), spot);
   if (!now) $('turn').hidden = true;
   else if (now.off > 80) say('You’re off the route. Plan again from here if you’re lost.');
   else if (now.leg.kind === 'transit') say(`Stay on until ${now.leg.to}`);
