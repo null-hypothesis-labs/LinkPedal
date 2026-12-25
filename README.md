@@ -62,6 +62,7 @@ The page only answers on your own computer by default. "Use my location" needs l
 - Change the places, bike, transit or time on the results page; it plans again by itself.
 - One row for each way there, with its total time, arrival, uphill feet and a tiny hill line. The line shows only what you ride, with a gap where you walk or a train, bus or boat carries you, and all lines share one height scale. Tap it and the details open inside it.
 - Each trip has its own page of steps: where you get on, how many stops, where you get off or change, and each turn of the ride.
+- A ride of under 2 minutes between two buses or trains is shown as a change, not a ride. Its time still counts, and navigation still guides you there.
 - A bar and a hill chart, both drawn to scale by time, with feet up, feet down and the hill a train or bus carries you over.
 - "Start" guides you through the trip while the page is open: the next turn, when to wait, how many stops are left and where to get off, on screen and aloud. In the Link tunnel it goes by the clock. If you leave the route it finds a new way.
 

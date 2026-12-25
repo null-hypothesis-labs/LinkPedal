@@ -1,4 +1,5 @@
 // The hill chart: your ride in green, darker where you climb. Hatching is the ground a train or bus carries you over, orange where it climbs.
+import { mainLegs } from './trip.js';
 import { svg, lineStyle, rideLine, RIDE } from './dom.js';
 
 // Splits a height line into stretches that climb and stretches that don't.
@@ -30,7 +31,7 @@ export function heightRange(ways) {
 // A trip's hills as a tiny line: only the parts you ride, with a gap where you walk or a train, bus or boat carries you. As wide as the time each part takes.
 export function tinyHill(option, { low, high }, W = 72, H = 24) {
   const y = (h) => (H - 3 - ((h - low) / (high - low)) * (H - 5)).toFixed(1);
-  const legs = option.legs.filter((l) => l.kind === 'transit' || l.hill?.length > 1);
+  const legs = mainLegs(option).filter((l) => l.kind === 'transit' || l.hill?.length > 1);
   const total = legs.reduce((n, l) => n + l.minutes, 0) || 1;
   const out = [];
   let x = 0;
@@ -47,7 +48,7 @@ export function tinyHill(option, { low, high }, W = 72, H = 24) {
 
 export function hillChart(option, skipped, width) {
   const H = 112, top = 8, base = 94;
-  const legs = option.legs.filter((l) => l.kind === 'transit' || l.miles > 0.02);
+  const legs = mainLegs(option).filter((l) => l.kind === 'transit' || l.miles > 0.02);
   const total = legs.reduce((n, l) => n + l.minutes, 0) || 1; // as wide as the time it takes, like the bar above it
   let x = 0;
   const parts = legs.map((l) => {

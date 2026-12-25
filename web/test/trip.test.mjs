@@ -349,12 +349,21 @@ test('the steps run from the start, on and off each ride, to the end', () => {
   assert.deepEqual(steps.filter((s) => s.kind === 'stop').map((s) => [s.name, s.at]), [['Origin', o.leaveAt], ['A', at(20)], ['B', at(42)], ['C', at(50)], ['D', at(60)], ['Destination', o.arriveAt]]);
 });
 
-test('changing at the same stop is one step with both times, and crossing the street is its own step', () => {
+test('changing is one step with both times, and names the next stop when it differs', () => {
   const same = itinerary(setTimes({ legs: [bike(6), train(20, 42), train(50, 60, { from: 'B', to: 'D' })] }));
   const change = same.find((s) => s.name === 'B');
   assert.deepEqual([change.at, change.leaves], [at(42), at(50)]);
   const cross = itinerary(setTimes({ legs: [bike(6), train(20, 42), { kind: 'walk', from: 'B', to: 'C', minutes: 1, miles: 0.01 }, train(50, 60, { from: 'C', to: 'D' })] }));
-  assert.ok(cross.some((s) => s.kind === 'walk'));
+  assert.deepEqual([cross.some((s) => s.kind === 'walk'), cross.find((s) => s.name === 'B').changeAt], [false, 'C']);
+});
+
+test('a ride under 2 minutes between two buses is left out, but not at either end or on a Lime', () => {
+  const trip = (minutes, lime) => setTimes({ legs: [{ ...bike(1), miles: 0.2 }, train(20, 42), { ...bike(minutes), miles: 0.2, lime }, train(50, 60, { from: 'C', to: 'D' }), { ...bike(1), miles: 0.2 }] });
+  const kinds = (o) => parts(o).map((p) => p.kind).join(' ');
+  assert.equal(kinds(trip(1.9)), 'bike transit transit bike');
+  assert.equal(kinds(trip(2)), 'bike transit bike transit bike');
+  assert.equal(kinds(trip(1, 'bike')), 'bike transit bike transit bike');
+  assert.equal(brokenTransfer(setTimes({ legs: [train(20, 42), bike(1.5), train(43, 60)] })), true, 'the time still counts');
 });
 
 test('a trip keeps the stops along the way, and only the stop numbers that are on signs', () => {

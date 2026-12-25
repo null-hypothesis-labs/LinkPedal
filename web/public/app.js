@@ -380,7 +380,7 @@ function stepList(o) {
       const end = i === steps.length - 1;
       return el('li', { class: 'stop', style: `--above:${color(steps[i - 1])};--below:${color(steps[i + 1])}` },
         el('span', { id: i === 0 ? 'starts' : end && 'ends', class: `at${s.leg?.live ? ' live' : ''}` }, short(s.at)), el('i', {}),
-        el('div', {}, el('b', {}, placeName(s.name)), s.leaves && el('p', {}, `Change here, leaves ${short(s.leaves)}`)));
+        el('div', {}, el('b', {}, placeName(s.name)), s.leaves && el('p', {}, `Change ${s.changeAt ? `at ${s.changeAt}` : 'here'}, leaves ${short(s.leaves)}`)));
     }
     const { leg } = s, time = duration(leg.minutes), row = (icon, ...inside) => el('li', { class: s.kind, style: `--above:${color(s)};--below:${color(s)}` }, el('span', { class: 'signs' }, icon), el('i', {}), el('div', {}, ...inside));
     if (s.kind !== 'transit') {

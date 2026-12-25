@@ -22,10 +22,24 @@ export function retime(option, updates) {
   return setTimes({ ...option, legs });
 }
 
+// The trip's legs without the tiny rides between two buses or trains: under 2 minutes, it's just a change. Picking up a Lime always counts.
+const CHANGE_MIN = 2;
+export function mainLegs({ legs }) {
+  const out = [];
+  let between = [];
+  for (const leg of legs) {
+    if (leg.kind !== 'transit') { between.push(leg); continue; }
+    const change = out.length && out.at(-1).kind === 'transit' && !between.some((l) => l.lime) && between.reduce((n, l) => n + l.minutes, 0) < CHANGE_MIN;
+    out.push(...(change ? [] : between), leg);
+    between = [];
+  }
+  return [...out, ...between];
+}
+
 // The moving parts of a trip in order, for drawing to scale by time. Waits are left out.
 export function parts(option) {
   const out = [];
-  for (const leg of option.legs) {
+  for (const leg of mainLegs(option)) {
     if (leg.kind !== 'transit' && leg.miles <= 0.02) continue; // the last few feet inside a station
     const last = out.at(-1);
     if (last && last.kind === leg.kind && leg.kind !== 'transit') { last.minutes += leg.minutes; last.legs.push(leg); } else out.push({ kind: leg.kind, minutes: leg.minutes, leg, legs: [leg] });
@@ -35,11 +49,11 @@ export function parts(option) {
 
 // The trip step by step: the places you stop at, with the ride, walk, train, bus or boat between them.
 export function itinerary(option) {
-  const { legs } = option, steps = [{ kind: 'stop', name: legs[0].from, at: option.leaveAt }];
+  const legs = mainLegs(option), steps = [{ kind: 'stop', name: legs[0].from, at: option.leaveAt }];
   legs.forEach((leg, i) => {
     const last = steps.at(-1);
     if (leg.kind === 'transit') {
-      if (last.kind === 'stop' && last.name === leg.from) { if (last.leg) last.leaves = leg.departAt; else Object.assign(last, { at: leg.departAt, leg }); } else steps.push({ kind: 'stop', name: leg.from, at: leg.departAt, leg });
+      if (legs[i - 1]?.kind === 'transit') { last.leaves = leg.departAt; if (last.name !== leg.from) last.changeAt = leg.from; } else if (last.kind === 'stop' && last.name === leg.from) { if (last.leg) last.leaves = leg.departAt; else Object.assign(last, { at: leg.departAt, leg }); } else steps.push({ kind: 'stop', name: leg.from, at: leg.departAt, leg });
       steps.push({ kind: 'transit', leg }, { kind: 'stop', name: leg.to, at: leg.arriveAt, leg });
     } else {
       const inside = leg.miles <= 0.02 && [legs[i - 1], legs[i + 1]].some((l) => l && l.kind !== 'transit'); // the last few feet inside a station
