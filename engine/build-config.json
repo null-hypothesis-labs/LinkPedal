@@ -1,0 +1,8 @@
+{
+  "staticBikeParkAndRide": true,
+  "multiThreadElevationCalculations": true,
+  "transitFeeds": [
+    { "type": "gtfs", "feedId": "st", "source": "sound-transit.gtfs.zip" },
+    { "type": "gtfs", "feedId": "kcm", "source": "king-county-metro.gtfs.zip" }
+  ]
+}

@@ -1,0 +1,33 @@
+# Large engine files: rebuild with engine/get-data.sh and engine/build.sh
+engine/*.jar
+engine/*.zip
+engine/*.pbf
+engine/*.tif
+engine/*.obj
+engine/*.part
+engine/download/
+engine/report/
+
+# Private working notes, kept on this computer only
+docs/private/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Web app
+node_modules/
+dist/
+build/
+.next/
+coverage/
+*.log
+
+# macOS and editors
+.DS_Store
+.vscode/
+.idea/
+.claude/settings.local.json

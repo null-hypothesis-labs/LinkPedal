@@ -1,0 +1,16 @@
+{
+  "updaters": [
+    {
+      "type": "stop-time-updater",
+      "feedId": "st",
+      "url": "https://feeds.soundtransit.org/trip_updates.pb",
+      "frequency": "1m"
+    },
+    {
+      "type": "stop-time-updater",
+      "feedId": "kcm",
+      "url": "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb",
+      "frequency": "1m"
+    }
+  ]
+}
