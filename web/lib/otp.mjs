@@ -10,9 +10,10 @@ const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
 };
 // What riders can switch off, and what each covers. Seattle has no subway; Link is light rail.
 const TRANSIT = { train: ['rail', 'tram', 'metro'], bus: ['bus'], boat: ['water'] };
+const STOPS = 'intermediateEstimatedCalls{expectedArrivalTime quay{name}}';
 const LEG = `id mode duration distance realtime expectedStartTime expectedEndTime
   line{id publicCode transportMode} fromEstimatedCall{destinationDisplay{frontText}}
-  fromPlace{name quay{publicCode}} toPlace{name} pointsOnLink{points} elevationProfile{distance elevation}
+  fromPlace{name quay{id}} toPlace{name} ${STOPS} pointsOnLink{points} elevationProfile{distance elevation}
   steps{streetName relativeDirection distance bogusName latitude longitude}`;
 
 const point = (p) => `{coordinates:{latitude:${p.lat},longitude:${p.lon}}}`;
@@ -53,17 +54,22 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     return { option: best ? toOption(best, () => false) : null, errors: trip.routingErrors.map((e) => e.code) };
   }
   async function refresh(ids, feeds, now) {
-    const data = await ask(`{${ids.map((id, i) => `l${i}:leg(id:${JSON.stringify(id)}){realtime expectedStartTime expectedEndTime line{id} fromEstimatedCall{cancellation}}`).join(' ')}}`);
+    const data = await ask(`{${ids.map((id, i) => `l${i}:leg(id:${JSON.stringify(id)}){realtime expectedStartTime expectedEndTime line{id} fromEstimatedCall{cancellation} ${STOPS}}`).join(' ')}}`);
     return Object.fromEntries(ids.map((id, i) => {
       const l = data[`l${i}`];
       return [id, l && {
         departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime),
-        live: isLive(l, feeds, now), cancelled: Boolean(l.fromEstimatedCall?.cancellation),
+        live: isLive(l, feeds, now), stops: toStops(l), cancelled: Boolean(l.fromEstimatedCall?.cancellation),
       }];
     }));
   }
   return { trips, ride, refresh };
 }
+
+// The stops passed between getting on and getting off.
+const toStops = (l) => (l.intermediateEstimatedCalls ?? []).map((c) => ({ name: c.quay.name, at: Date.parse(c.expectedArrivalTime) }));
+// King County Metro prints this number on its bus stop signs. Other agencies' ids mean nothing to a rider.
+export const stopNumber = (id) => /^kcm:(\d+)$/.exec(id ?? '')?.[1] ?? '';
 
 function serviceName(line) {
   const soundTransit = line.id.startsWith('st:');
@@ -93,7 +99,7 @@ export function toOption(pattern, isLive) {
       return {
         kind: 'transit', id: l.id, service: serviceName(l.line), line: l.line.publicCode ?? '',
         toward: l.fromEstimatedCall?.destinationDisplay?.frontText ?? '',
-        from: l.fromPlace.name, to: l.toPlace.name, bay: l.fromPlace.quay?.publicCode ?? '',
+        from: l.fromPlace.name, to: l.toPlace.name, stopId: stopNumber(l.fromPlace.quay?.id), stops: toStops(l),
         departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime), minutes, live: isLive(l), points,
       };
     }

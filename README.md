@@ -60,6 +60,7 @@ The page only answers on your own computer by default. "Use my location" needs l
 - Each block of a ride is graded: bike lane or path, quiet, or busy. Dark green is a bike lane or path, light green a quiet street, red a busy road, and a brown band means it isn't paved. Buses are yellow, trains blue.
 - Change the places, bike, transit or time on the results page; it plans again by itself.
 - One row for each way there, with its total time, arrival and uphill feet. Tap it and the details open inside it.
+- Each trip has its own page of steps: where you get on, how many stops, where you get off or change, and each turn of the ride.
 - A hill chart with feet up and feet down, the hill a train or bus carries you over, and the uphill you save next to riding. Downhill never counts as saved.
 - "Follow me" shows where you are and your next turn while the page is open.
 

@@ -51,6 +51,23 @@ export function timeline(option) {
   return out;
 }
 
+// The trip step by step: the places you stop at, with the ride, walk, train, bus or boat between them.
+export function itinerary(option) {
+  const { legs } = option, steps = [{ kind: 'stop', name: legs[0].from, at: option.leaveAt }];
+  legs.forEach((leg, i) => {
+    const last = steps.at(-1);
+    if (leg.kind === 'transit') {
+      if (last.kind === 'stop' && last.name === leg.from) { if (last.leg) last.leaves = leg.departAt; else Object.assign(last, { at: leg.departAt, leg }); } else steps.push({ kind: 'stop', name: leg.from, at: leg.departAt, leg });
+      steps.push({ kind: 'transit', leg }, { kind: 'stop', name: leg.to, at: leg.arriveAt, leg });
+    } else {
+      const inside = leg.miles <= 0.02 && [legs[i - 1], legs[i + 1]].some((l) => l && l.kind !== 'transit'); // the last few feet inside a station
+      if (!inside) steps.push({ kind: leg.kind, leg });
+    }
+  });
+  if (steps.at(-1).kind !== 'stop') steps.push({ kind: 'stop', name: legs.at(-1).to, at: option.arriveAt });
+  return steps;
+}
+
 // True when a delay breaks a transfer: the next ride leaves before the rider can reach it.
 export function brokenTransfer(option) {
   let ready = null;
