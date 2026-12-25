@@ -153,6 +153,8 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 .tiny { justify-self: end; width: 72px; height: 24px; fill: none; stroke-linejoin: round; }
 .tiny .ground { fill: #b9dfc5; } .tiny .ridden { stroke: var(--ride); stroke-width: 1.8; }
 .ways .up { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.ways .broken { grid-column: 1 / -1; justify-self: start; }
+.broken, #steps p.broken { color: #b80019; font-size: 14px; font-weight: 600; }
 .ways .up .slope { width: 13px; height: 13px; }
 .signs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .signs b { padding: 2px 8px; border-radius: 6px; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; }

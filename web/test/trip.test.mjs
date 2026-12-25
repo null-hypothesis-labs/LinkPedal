@@ -11,6 +11,7 @@ import { parkingSpot, makeParking } from '../lib/parking.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { outages, brokenStations, makeElevators } from '../lib/elevators.mjs';
 import { bestStops } from '../lib/stops.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
 import { along, nextTurn, begin, advance, guide } from '../public/follow.js';
@@ -565,4 +566,27 @@ test('bike parking: only what anyone can use, racks together count as one, close
     assert.deepEqual(makeParking(file)({ lat: 47.6, lon: -122.3 }).map((s) => [s.spaces, s.metres]), [[8, 111], [4, 223]]);
     assert.deepEqual(makeParking(join(folder, 'none.json'))({ lat: 47.6, lon: -122.3 }), []);
   } finally { rmSync(folder, { recursive: true }); }
+});
+
+test('elevators: a warning only at a platform you use, while it is out', async () => {
+  const say = (text, stops, times) => ({ alert: { header_text: { translation: [{ text }] }, active_period: times, informed_entity: stops.map((stop_id) => ({ stop_id })) } });
+  const now = 1_000_000_000_000, s = now / 1000, H = 3600000;
+  const list = outages({ entity: [
+    say('Mount Baker Station - Elevator 2 unavailable until further notice', ['1', '1'], [{ start: s - 60 }]),
+    say('Beacon Hill Station - Elevator closed for work', ['2'], [{ start: s + 7200, end: s + 10800 }]),
+    say('Westlake Station - Escalator 4 out of service', ['3'], [{ start: s - 60 }]),
+    say('Roosevelt Station - Elevator 1 is back in service', ['4'], [{ start: s - 60 }]),
+  ] });
+  assert.deepEqual(list.map((o) => o.stop), ['st:1', 'st:2']);
+  const ride = (on, off, at, stay) => ({ kind: 'transit', from: `on ${on}`, to: `off ${off}`, departAt: at, arriveAt: at + 60000, stay, ends: { on: { stop: `st:${on}` }, off: { stop: `st:${off}` } } });
+  const at = (...legs) => brokenStations({ legs }, list, now);
+  assert.deepEqual(at(ride(1, 9, now)), ['on 1']);
+  assert.deepEqual(at(ride(9, 1, now)), ['off 1']);
+  assert.deepEqual(at(ride(8, 9, now)), []); // the other platform
+  assert.deepEqual(at(ride(2, 9, now)), []); // not yet
+  assert.deepEqual(at(ride(2, 9, now + 2.5 * H)), ['on 2']);
+  assert.deepEqual(at(ride(1, 9, now + 72 * H)), []); // no end date, days away
+  assert.deepEqual(at(ride(9, 1, now), ride(1, 9, now + 60000, true)), []); // stays on board
+  const failing = makeElevators({ fetcher: async () => { throw new Error('no answer'); } });
+  assert.deepEqual(await failing(), []);
 });

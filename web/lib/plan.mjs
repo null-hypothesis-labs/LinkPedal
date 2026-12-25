@@ -1,6 +1,7 @@
 // One request in, one recommended plan out.
 import { choose, worthBoarding, felt, BALANCED, EBIKE, LIME } from './choose.mjs';
 import { bestStops } from './stops.mjs';
+import { brokenStations } from './elevators.mjs';
 import { usefulLimes, minutesOf, LONGEST_WALK } from './walks.mjs';
 
 const AREA = { south: 47.4, north: 47.85, west: -122.46, east: -122.1 }; // the map we loaded
@@ -16,7 +17,7 @@ const WHY_NONE = {
 
 // when: { mode: 'now' | 'depart' | 'arrive', at: epochMs }
 // bike: 'bike' | 'ebike' | 'lime'. transit: any of 'train', 'bus', 'boat'; empty means riding only. transfers: the most allowed, or Infinity.
-export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'], transfers = Infinity }, { otp, feedTimes, streets, racks }, now = Date.now()) {
+export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'], transfers = Infinity }, { otp, feedTimes, streets, racks, elevators }, now = Date.now()) {
   if (!inArea(from) || !inArea(to)) return { problem: 'This planner covers Seattle and nearby cities only. One end of this trip is outside that area.' };
   if (apartM(from, to) < 100) return { problem: 'You’re already there. The start and end are less than 100 yards apart.' };
 
@@ -25,7 +26,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
 
   const arriveBy = when.mode === 'arrive';
   const at = when.mode === 'now' ? now : when.at;
-  const feeds = await feedTimes(now);
+  const [feeds, broken] = await Promise.all([feedTimes(now), elevators?.(now) ?? []]);
   // With a Lime, long walks aren't offered.
   const usable = (o) => (bike !== 'lime' || o.legs.every((l) => l.kind !== 'walk' || l.minutes <= LONGEST_WALK)) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
   const search = async (windowMin, rideMin) => {
@@ -87,6 +88,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
     for (const l of o.legs) if (l.kind === 'bike') l.streets = streets.describe(l.points).runs;
   }
   const kept = [best, ...others, whole].filter(Boolean);
+  if (bike !== 'lime') for (const o of kept) o.elevators = brokenStations(o, broken, now); // a Lime is left outside
   const lime = bike !== 'lime' ? null : !kept.some((o) => o.legs.some((l) => l.lime)) ? NO_LIME : when.mode === 'now' ? null : 'Limes move around. This uses where they are now.';
   return {
     best, others, ride: whole, bestIsRide: best === whole, plannedAt: now, racks: bike === 'lime' ? [] : racks?.(door) ?? [],

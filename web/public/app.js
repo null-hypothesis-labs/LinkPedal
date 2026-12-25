@@ -405,6 +405,7 @@ function stepList(o) {
       return el('li', { class: 'stop', style: `--above:${color(steps[i - 1])};--below:${color(steps[i + 1])}` },
         el('span', { id: i === 0 ? 'starts' : end && 'ends', class: `at${s.leg?.live ? ' live' : ''}` }, short(s.at)), el('i', {}),
         el('div', {}, el('b', {}, placeName(s.name)), s.leaves && el('p', {}, s.stay ? `Stay on, it becomes ${lineName(steps[i + 1].leg)}` : `Change ${s.changeAt ? `at ${s.changeAt}` : 'here'}, leaves ${short(s.leaves)}`),
+          o.elevators?.includes(s.name) && el('p', { class: 'broken' }, 'Elevator out'),
           end && racksFor(o).slice(0, 1).map((r) => el('button', { type: 'button', class: 'rack', onclick: () => { map.showSpot([r.lat, r.lon]); scrollTo({ top: 0, behavior: 'smooth' }); } },
             `Bike racks ${r.metres < 15 ? 'at the door' : `${distance(r.metres / 1609.34)} away`}${r.spaces ? `, room for ${r.spaces}` : ''}`))));
     }
@@ -458,7 +459,8 @@ function way(x, i) {
   return el('li', { class: open && 'open' },
     el('button', { type: 'button', id: `way-${i}`, 'aria-expanded': String(open), 'aria-controls': open && 'details', onclick: () => toggle(i) },
       el('span', { class: 'visually-hidden' }, `${name}, `), el('span', { class: 'when' }, el('strong', {}, duration(x.minutes)), ' ', el('span', { id: `clock-${i}`, class: 'clock' }, rowClock(x, Date.now()))), tinyHill(x, heightRange(trip.ways)),
-      signs(x), el('span', { class: 'up' }, slope(UP), feet(x.climbFt), el('span', { class: 'visually-hidden' }, ' uphill'))),
+      signs(x), el('span', { class: 'up' }, slope(UP), feet(x.climbFt), el('span', { class: 'visually-hidden' }, ' uphill')),
+      x.elevators?.length > 0 && el('span', { class: 'broken' }, `Elevator out at ${x.elevators.join(' and ')}`)),
     open && el('div', { id: 'details' }, ...details(x)));
 }
 

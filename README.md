@@ -80,6 +80,7 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 - Change the places, bike, transit or time on the results page; it plans again by itself.
 - One row for each way there, with its total time, arrival, uphill feet and a tiny hill line. The line shows only what you ride, with a gap where you walk or a train, bus or boat carries you, and all lines share one height scale. Tap it and the details open inside it.
 - With your own bike, up to 3 places to lock it within 400 m of the end, on the map and in the steps. The map knows where racks are, not whether one is free.
+- A red "Elevator out" on a trip that gets on or off with a bike at a light rail platform named in Sound Transit's alerts. The alert can name both platforms when only one is affected, and the trip is still offered.
 - Each trip has its own page of steps: where you get on, how many stops, where you get off or change, and each turn of the ride.
 - A ride of under 2 minutes between two buses or trains is shown as a change, not a ride. Its time still counts, and navigation still guides you there.
 - A bar and a hill chart, both drawn to scale by time, with feet up, feet down and the hill a train or bus carries you over.
@@ -102,5 +103,6 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 - Map: [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, through [Geofabrik](https://download.geofabrik.de/)
 - Schedules: Sound Transit and King County Metro
 - Live delays: Sound Transit and King County Metro
+- Elevator outages: Sound Transit's public alerts
 - Hills: U.S. Geological Survey 3D Elevation Program
 - Shared bikes and scooters: Lime's public feed for Seattle
