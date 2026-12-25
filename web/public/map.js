@@ -6,7 +6,7 @@ const C = { land: '#ffffff', water: '#cde5ee', park: '#e1eed2', road: '#e2e4e7',
 const FAR = 0.017, MIN = 0.0016, MAX = 1.6; // screen pixels to one map unit
 // Street widths in pixels at three zooms: 0.02, 0.1 and 0.5 pixels a unit
 const WIDTH = { 0: [2.6, 6, 18], 1: [2, 6, 18], 2: [1.5, 5, 16], 3: [1, 4, 14], 4: [0.4, 2.6, 12], 5: [0, 1, 6], 6: [0.5, 1.6, 4], 7: [0, 0.7, 2.5], 9: [0.8, 1.4, 2.5] };
-const REACH = [75, 150, 300, 500], FEW = 3; // metres around a pickup, and how many Limes are enough
+const REACH = [75, 150, 300, 500], FEW = 2; // metres around a pickup, and how many Limes are enough
 const LIME = '#c3f000', SCOOTER = new Path2D('M17 2h4l3 11.5M21.5 5 24 14M8 16h10l5-6M3.4 16a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0M22.4 16a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0');
 const BIKE = new Path2D('M7 14 11 5h9l3 9M11 5l4 9H7M15 14l5-9-1-3h4M8 3h5M2.2 14a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0M18.2 14a4.8 4.8 0 1 0 9.6 0a4.8 4.8 0 1 0-9.6 0');
 const FONT = '"Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif-condensed, sans-serif';

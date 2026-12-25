@@ -7,6 +7,7 @@ engine/*.obj
 engine/*.part
 engine/download/
 engine/report/
+engine/lime/
 
 # Private working notes, kept on this computer only
 docs/private/

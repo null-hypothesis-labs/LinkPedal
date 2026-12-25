@@ -67,10 +67,10 @@ export function makeServer({ search, otp, feedTimes, limes, streets }) {
     try {
       if (req.method === 'POST' && Object.hasOwn(api, path)) return json(200, await api[path](await readBody(req)));
       if (req.method === 'GET' && Object.hasOwn(FILES, path)) return send(200, FILES[path][1], await readFile(join(here, 'public', FILES[path][0])));
-      if (req.method === 'GET' && path === '/limes') {
-        const list = await limes().catch(() => null);
-        if (!list) return json(503, { problem: 'Lime isn’t answering.' });
-        return res.writeHead(200, { ...HEADERS, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' }).end(list);
+      if (req.method === 'GET' && (path === '/limes' || path === '/limes/engine')) {
+        const lists = await limes().catch(() => null);
+        if (!lists) return json(503, { problem: 'Lime isn’t answering.' });
+        return res.writeHead(200, { ...HEADERS, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' }).end(path === '/limes' ? lists.map : lists.engine);
       }
       const tile = req.method === 'GET' && path.match(/^\/map\/(far|\d{1,5}_\d{1,5})$/);
       if (tile) {
@@ -98,5 +98,5 @@ if (import.meta.main) {
   const config = join(here, '../engine/router-config.json');
   const feedTimes = makeFeeds(config);
   const otp = makeOtp(process.env.OTP_URL ?? 'http://localhost:8080/otp/transmodel/v3');
-  makeServer({ search: loadSearch(index), otp, feedTimes, limes: makeLimes(config), streets: makeStreets(join(here, 'data/map')) }).listen(port, host, () => console.log(`LinkPedal is at http://localhost:${port}/`));
+  makeServer({ search: loadSearch(index), otp, feedTimes, limes: makeLimes(), streets: makeStreets(join(here, 'data/map')) }).listen(port, host, () => console.log(`LinkPedal is at http://localhost:${port}/`));
 }

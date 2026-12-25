@@ -3,5 +3,25 @@
 # Optional: engine/start.sh 8081 uses another port.
 set -euo pipefail
 cd "$(dirname "$0")"
+# Most Limes stand on a sidewalk. The engine knows a bike can be walked off it but not a scooter, so it passed by nearly every scooter there.
+# It gets them all as bikes here, with the real kind as the name. Where they are comes from the web app, every minute (see web/lib/limes.mjs).
+export LIME_FILES="$PWD/lime"
+mkdir -p "$LIME_FILES"
+LIME=https://data.lime.bike/api/partners/v2/gbfs/seattle
+cat > lime/gbfs.json <<END
+{"last_updated":1,"ttl":86400,"version":"2.2","data":{"en":{"feeds":[
+  {"name":"system_information","url":"$LIME/system_information"},
+  {"name":"free_bike_status","url":"${WEB:-http://localhost:3000}/limes/engine"},
+  {"name":"geofencing_zones","url":"$LIME/geofencing_zones"},
+  {"name":"vehicle_types","url":"file://${LIME_FILES// /%20}/vehicle_types.json"}]}}}
+END
+cat > lime/vehicle_types.json <<END
+{"last_updated":1,"ttl":86400,"version":"2.2","data":{"vehicle_types":[
+  {"vehicle_type_id":"1","form_factor":"bicycle","propulsion_type":"electric","max_range_meters":24140,"name":"scooter"},
+  {"vehicle_type_id":"2","form_factor":"bicycle","propulsion_type":"electric","max_range_meters":40233,"name":"scooter"},
+  {"vehicle_type_id":"3","form_factor":"bicycle","propulsion_type":"electric_assist","max_range_meters":85000,"name":"bike"},
+  {"vehicle_type_id":"4","form_factor":"bicycle","propulsion_type":"human","name":"bike"}]}}
+END
+export LIME_FILES="${LIME_FILES// /%20}"
 JAVA="${JAVA:-/opt/homebrew/opt/openjdk@25/bin/java}"
 exec "$JAVA" -Xmx4G -jar otp-shaded-2.10.0.jar --load --port "${1:-8080}" .

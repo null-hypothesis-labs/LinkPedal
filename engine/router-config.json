@@ -16,7 +16,7 @@
       "type": "vehicle-rental",
       "sourceType": "gbfs",
       "network": "lime_seattle",
-      "url": "https://data.lime.bike/api/partners/v2/gbfs/seattle/gbfs.json",
+      "url": "file://${LIME_FILES}/gbfs.json",
       "frequency": "1m",
       "geofencing": { "enabled": true }
     }

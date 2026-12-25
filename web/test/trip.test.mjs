@@ -1,4 +1,4 @@
-import { freeLimes } from '../lib/limes.mjs';
+import { freeLimes, offStations } from '../lib/limes.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimes, retime, brokenTransfer, parts, itinerary } from '../public/trip.js';
@@ -299,8 +299,8 @@ test('a bus that halves the time on a Lime is offered, even on a short hop', () 
   assert.equal(choose([less()], whole, false, EBIKE).others.length, 0, 'your own e-bike costs nothing to ride');
 });
 
-test('a Lime rented for under 2 minutes isn’t offered, a short last leg is', async () => {
-  const walk = (minutes) => ({ kind: 'walk', minutes }), lime = (minutes) => ({ ...bike(minutes), lime: 'bike' });
+test('a Lime for less than a quarter mile isn’t offered, a short last leg is', async () => {
+  const walk = (minutes) => ({ kind: 'walk', minutes }), lime = (minutes) => ({ ...bike(minutes), miles: minutes / 5, lime: 'bike' });
   const trip = (last) => setTimes({ legs: [walk(2), train(5, 9, { service: 'Bus' }), walk(1), lime(last)], rideMin: last, onBoardMin: 4, waitMin: 5, climbFt: 0, transfers: 0, rail: false, minutes: 10 + last });
   const ends = { from: { lat: 47.66, lon: -122.3 }, to: { lat: 47.65, lon: -122.31 } };
   const ask = (last) => plan({ ...ends, when: { mode: 'now' }, bike: 'lime' }, {
@@ -308,26 +308,42 @@ test('a Lime rented for under 2 minutes isn’t offered, a short last leg is', a
     feedTimes: async () => ({}), streets: { toStreet: (p) => p, describe: () => ({ runs: [] }) },
   }, T);
   const boards = (r) => [r.best, ...r.others].some((o) => o.legs.some((l) => l.kind === 'transit'));
-  assert.equal(boards(await ask(3)), true);
-  assert.equal(boards(await ask(1.5)), false);
+  assert.equal(boards(await ask(1.5)), true);
+  assert.equal(boards(await ask(1)), false);
 });
 
-test('Lime searches both kinds, keeps rides near a Lime, and can leave out transfers', async () => {
-  const asked = [], leg = (mode, seconds, rentedBike = false) => ({ mode, duration: seconds, distance: 1000, rentedBike, fromPlace: { name: 'X' }, toPlace: { name: 'Y' }, elevationProfile: [], steps: [] });
+test('Lime tells scooters from bikes, keeps rides near a Lime, and can leave out transfers', async () => {
+  const asked = [], leg = (mode, seconds, rentedBike = false, from = 'X') => ({ mode, duration: seconds, distance: 1000, rentedBike, fromPlace: { name: from }, toPlace: { name: 'Y' }, elevationProfile: [], steps: [] });
   const reply = { routingErrors: [], tripPatterns: [] };
+  let walking = 240;
   const fetcher = async (_, { body }) => {
     const { query } = JSON.parse(body); asked.push(query);
     const data = Object.fromEntries([...query.matchAll(/(\w+):trip\(/g)].map(([, k]) => [k, reply]));
-    if (query.includes('directMode')) { data.scooter_rental = { ...reply, tripPatterns: [{ legs: [leg('foot', 240), leg('scooter', 600, true)] }] }; data.bike_rental = { ...reply, tripPatterns: [{ legs: [leg('foot', 6000), leg('bicycle', 60, true)] }] }; }
+    if (query.includes('directMode')) data.bike_rental = { ...reply, tripPatterns: [{ legs: [leg('foot', walking), leg('bicycle', 600, true, 'scooter')] }] };
     return { json: async () => ({ data }) };
   };
   const otp = makeOtp('x', { fetcher }), place = { lat: 47.6, lon: -122.3 };
   const { option: found } = await otp.ride({ from: place, to: place, at: T, bike: 'lime' });
   assert.deepEqual(found.legs.map((l) => [l.kind, l.lime]), [['walk', undefined], ['bike', 'scooter']]);
+  walking = 6000;
+  assert.equal((await otp.ride({ from: place, to: place, at: T, bike: 'lime' })).option, null, 'too far to walk to it');
   asked.length = 0;
   await otp.trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'lime', transit: ['bus'], transfers: 0 }, {}, T);
-  assert.equal(asked.length, 4);
+  assert.equal(asked.length, 2);
   assert.ok(asked.every((q) => q.includes('maximumTransfers:1')) && asked.some((q) => q.includes('egressMode:foot')));
+});
+
+test('Limes at a parking spot reach the engine as ordinary ones', () => {
+  assert.deepEqual(offStations({ ttl: 60, data: { bikes: [{ bike_id: 'a', lat: 1, station_id: 's' }, { bike_id: 'b', lat: 2 }] } }), { ttl: 60, data: { bikes: [{ bike_id: 'a', lat: 1 }, { bike_id: 'b', lat: 2 }] } });
+});
+
+test('a stop the engine calls too similar is still ours to choose, one outside the search isn’t', async () => {
+  const at0 = (m) => new Date(at(m)).toISOString();
+  const trip = (stop, ...tags) => ({ systemNotices: tags.map((tag) => ({ tag })), legs: [{ id: stop, mode: 'bus', duration: 300, distance: 1000, line: { id: 'kcm:1', publicCode: '72', transportMode: 'bus' }, fromPlace: { name: 'A' }, toPlace: { name: stop }, expectedStartTime: at0(5), expectedEndTime: at0(10) }] });
+  const fetcher = async (_, { body }) => ({ json: async () => ({ data: { [JSON.parse(body).query.match(/(\w+):trip\(/)[1]]: { routingErrors: [], tripPatterns: [trip('far'), trip('near', 'similar-legs-filter-85p-1x'), trip('late', 'similar-legs-filter-85p-1x', 'outside-search-window')] } } }) });
+  const place = { lat: 47.6, lon: -122.3 };
+  const { options } = await makeOtp('x', { fetcher }).trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'bike', transit: ['bus'], transfers: 0 }, {}, T);
+  assert.deepEqual([...new Set(options.map((o) => o.legs[0].to))], ['far', 'near']);
 });
 
 test('only Limes that are free right now go on the map', () => {

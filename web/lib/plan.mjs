@@ -23,8 +23,8 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   const arriveBy = when.mode === 'arrive';
   const at = when.mode === 'now' ? now : when.at;
   const feeds = await feedTimes(now);
-  // Walks over 20 minutes, and Limes rented for under 2, aren't offered.
-  const usable = (o) => (bike !== 'lime' || o.legs.every((l) => (l.kind !== 'walk' || l.minutes <= 20) && (!l.lime || l.minutes >= 2))) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
+  // Walks over 20 minutes, and Limes that save less than a 5 minute walk (a quarter mile), aren't offered.
+  const usable = (o) => (bike !== 'lime' || o.legs.every((l) => (l.kind !== 'walk' || l.minutes <= 20) && (!l.lime || l.miles >= 0.25))) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
   const search = async (windowMin, rideMin) => {
     if (!transit.length) return { options: [], errors: [] };
     const r = await otp.trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, transfers }, feeds, now);

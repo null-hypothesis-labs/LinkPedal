@@ -7,9 +7,10 @@ const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
   bike: 'bikePreferences:{speed:4.47,optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0.3,safety:0.3}}',
   ebike: 'bikePreferences:{speed:6.7,optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0,safety:0.6}}',
 };
-BIKES.lime = `${BIKES.ebike},${BIKES.ebike.replace('bikePreferences', 'scooterPreferences')}`;
+BIKES.lime = BIKES.ebike;
 // A Lime is picked up on the street and left before boarding. The engine keeps to Lime's no-riding and no-parking areas.
-const LIMES = ['scooter_rental', 'bike_rental'];
+// Scooters come in as bikes named “scooter”, see engine/start.sh.
+const LIME = 'bike_rental';
 // The engine slows an e-bike on hills almost like a bike with no motor: measured on 48 rides, about 3 minutes for each 100 ft.
 // A 450 watt rider and motor would lose about half a minute, so 2 come off. No ride averages over 12 mph.
 const MOTOR = { minPer100Ft: 2, mph: 12 };
@@ -45,24 +46,25 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     // The engine’s “maximumTransfers” counts rides, so 2 means one transfer. Allowed more, it can leave out a near-equal trip with fewer, so ask for those too.
     const limits = [transfers + 1, 3, 2].filter((n, i) => i === 0 || n < transfers + 1);
     const search = (name, rides, reach, start = 'bicycle', end = start) => `${name}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},${rides === Infinity ? '' : `maximumTransfers:${rides},`}boardSlackDefault:120,transferSlack:0,
+      arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},${rides === Infinity ? '' : `maximumTransfers:${rides},`}boardSlackDefault:120,transferSlack:0,itineraryFilters:{debug:listAll},
       ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:${start},duration:"PT${reach}M"}],
       modes:{accessMode:${start},egressMode:${end},transportModes:[${modes}]})
-      {routingErrors{code} tripPatterns{legs{${LEG}}}}`;
+      {routingErrors{code} tripPatterns{systemNotices{tag} legs{${LEG}}}}`;
+    // Of trips on the same bus, the engine keeps only the one that is easiest by its own count, so getting off a stop earlier would never show. It lists all, and we choose.
     // boardSlack leaves 2 minutes at every boarding. The engine would add 2 more at each change, so transferSlack is off.
     // The engine adds a second bus sooner than a longer ride, so also ask for one-ride trips with more riding at each end.
     // With a Lime, the far end is either a walk or another Lime. These are the slowest searches, and one limit in between never changed the answer.
-    const searches = bike === 'lime' ? limits.filter((_, i) => i === 0 || i === limits.length - 1).flatMap((n, i) => LIMES.flatMap((k) => [search(`${k}${i}`, n, rideMin, k), search(`${k}_walk${i}`, n, rideMin, k, 'foot')]))
+    const searches = bike === 'lime' ? limits.filter((_, i) => i === 0 || i === limits.length - 1).flatMap((n, i) => [search(`lime${i}`, n, rideMin, LIME), search(`lime_walk${i}`, n, rideMin, LIME, 'foot')])
       : [...limits.map((n, i) => search(`trip${i}`, n, rideMin)), search('single', 1, SINGLE_REACH)];
     const found = Object.assign({}, ...await Promise.all(searches.map((s) => ask(`{${s}}`))));
-    const options = Object.values(found).flatMap((t) => t.tripPatterns).map((p) => toOption(p, (l) => isLive(l, feeds, now), bike))
+    const options = Object.values(found).flatMap((t) => t.tripPatterns).filter((p) => (p.systemNotices ?? []).every((n) => n.tag.startsWith('similar-legs'))).map((p) => toOption(p, (l) => isLive(l, feeds, now), bike))
       .filter((o) => o.legs.some((l) => l.kind === 'transit'));
     return { options, errors: Object.values(found)[0].routingErrors.map((e) => e.code) };
   }
   async function ride({ from, to, at, bike }) {
     const search = (mode) => `${mode}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
       ${BIKES[bike]},modes:{directMode:${mode}}){routingErrors{code} tripPatterns{legs{${LEG}}}}`;
-    const found = Object.values(await ask(`{${(bike === 'lime' ? LIMES : ['bicycle']).map(search).join(' ')}}`));
+    const found = Object.values(await ask(`{${search(bike === 'lime' ? LIME : 'bicycle')}}`));
     const ways = found.flatMap((t) => t.tripPatterns.slice(0, 1)).map((p) => toOption(p, () => false, bike))
       .filter((o) => bike !== 'lime' || (o.legs.some((l) => l.lime) && onFoot(o) <= LIME_WALK)).sort((a, b) => a.minutes - b.minutes);
     return { option: ways[0] ?? null, errors: found[0].routingErrors.map((e) => e.code) };
@@ -120,9 +122,9 @@ export function toOption(pattern, isLive, bike = 'bike') {
         departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime), minutes, live: isLive(l), points,
       };
     }
-    const riding = l.mode === 'bicycle' || l.mode === 'scooter', miles = l.distance / 1609.34, climbFt = climbFeet(l.elevationProfile);
+    const riding = l.mode === 'bicycle', miles = l.distance / 1609.34, climbFt = climbFeet(l.elevationProfile);
     return {
-      kind: riding ? 'bike' : 'walk', lime: l.rentedBike ? (l.mode === 'scooter' ? 'scooter' : 'bike') : undefined, from: l.fromPlace.name, to: l.toPlace.name,
+      kind: riding ? 'bike' : 'walk', lime: l.rentedBike ? (l.fromPlace.name === 'scooter' ? 'scooter' : 'bike') : undefined, from: l.fromPlace.name, to: l.toPlace.name,
       minutes: riding && bike !== 'bike' ? motorMinutes(minutes, miles, climbFt) : minutes, miles, climbFt, dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
       points, hill: hillLine(l.elevationProfile),
     };
