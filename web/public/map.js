@@ -130,8 +130,8 @@ export function createMap(box) {
     }
   }
   function marks(from, to) { // a triangle to start and two rings to finish, as on an orienteering map
-    if (from) { const x = sx(from[0]), y = sy(from[1]); g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 11, y + 8); g.lineTo(x - 11, y + 8); g.closePath(); g.fillStyle = '#ffd21f'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.lineJoin = 'miter'; g.stroke(); }
-    if (to) { const x = sx(to[0]), y = sy(to[1]); g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#ffd21f'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke(); g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.stroke(); }
+    if (from) { const x = sx(from[0]), y = sy(from[1]); g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 11, y + 8); g.lineTo(x - 11, y + 8); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.lineJoin = 'miter'; g.stroke(); }
+    if (to) { const x = sx(to[0]), y = sy(to[1]); g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke(); g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.stroke(); }
   }
   function lineSigns() { // the line's number, halfway along it
     for (const l of trip.legs) {
@@ -223,7 +223,7 @@ export function createMap(box) {
   canvas.addEventListener('dblclick', (e) => zoom(2, ...spot(e)));
 
   let framed = null, sized = false;
-  function frame(points, pad = 34, above = 58, below = 66) { // leaves room for the badge and the buttons
+  function frame(points, pad = 34, above = 26, below = 50) { // leaves room for the buttons
     if (!points.length || !W) return;
     let [w, n, e, s] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const [x, y] of points) { w = Math.min(w, x); e = Math.max(e, x); n = Math.min(n, y); s = Math.max(s, y); }
@@ -232,6 +232,7 @@ export function createMap(box) {
     clampView(); redraw();
   }
   new ResizeObserver(() => {
+    if (!box.clientWidth) return; // the home page hides the map on a phone
     const ratio = Math.min(devicePixelRatio || 1, 2);
     [W, H] = [box.clientWidth, box.clientHeight];
     canvas.width = W * ratio; canvas.height = H * ratio;

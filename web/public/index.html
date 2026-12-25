@@ -3,16 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffd21f">
+<meta name="theme-color" content="#ffffff">
 <title>LinkPedal</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
-<body>
+<body class="home">
 <div id="map">
-  <p class="badge">LinkPedal</p>
-  <button type="button" id="back" hidden>New trip</button>
   <div id="turn" role="status" hidden></div>
   <div class="tools">
     <button type="button" id="closer" aria-label="Zoom in">+</button>
@@ -22,8 +20,22 @@
 </div>
 <main>
   <section id="home">
-    <h1 class="visually-hidden">Plan a bike and transit trip in Seattle</h1>
+    <h1>LinkPedal<span class="visually-hidden">: plan a bike and transit trip in Seattle</span></h1>
+    <svg id="scene" viewBox="0 40 390 204" role="img" aria-label="A bike riding Seattle’s hills. A bus carries it up the steepest one.">
+      <g class="world">
+        <g id="city">
+          <path d="M0 230H86L101 112H78C80 98 92 93 105 91V52V91C118 93 130 98 132 112H109L124 230H148V172H172V134H198V92H224V146H248V186L263 158L278 186V230H336L336 230L344 230L352 230L360 230L368 230L376 230L384 229.9L392 229.4L400 228.5L408 227L416 225.2L424 223L432 220.4L440 217.6L448 214.4L456 211L464 207.4L472 203.6L480 199.6L488 195.6L496 191.4L504 187.2L512 182.9L520 178.7L528 174.5L536 170.4L544 166.4L552 162.5L560 158.8L568 155.3L576 152L584 149L592 146.2L600 143.9L608 141.8L616 140.2L624 139L632 138.3L640 138L648 138L656 138V110L680 90L704 110V138L704 138L712 138L720 138L728 138L736 138L744 138L752 138L760 138L768 138.4L776 139.5L784 141.3L792 143.8L800 146.7L808 150.2L816 154.1L824 158.4L832 163L840 167.9L848 172.9L856 178.1L864 183.3L872 188.6L880 193.8L888 198.9L896 203.8L904 208.5L912 212.8L920 216.8L928 220.4L936 223.5L944 226.1L952 228.1L960 229.4L968 230L976 230L984 229.9L992 229L1000 227.4L1008 225.2L1016 222.5L1024 219.4L1032 216.2L1040 213L1048 209.8L1056 206.8L1064 204.2L1072 202.1L1080 200.7L1088 200L1096 200.3L1104 201.3L1112 203.1L1120 205.5L1128 208.3L1136 211.4L1144 214.6L1152 217.8L1160 221L1168 223.9L1176 226.3L1184 228.3L1192 229.5L1200 230"/>
+          <g class="stop"><path d="M334 230V146"/><path class="solid" d="M321 122H347V146H321Z"/></g>
+          <g transform="translate(1200)"><path class="train" d="M0 230H24V178C24 170 30 166 38 166H232C254 166 268 188 272 208V230H300M44 182H86V204H44ZM102 182H144V204H102ZM160 182H202V204H160ZM216 182H232C240 186 246 196 250 204H216Z"/><path class="flat-train" d="M0 230H300"/></g>
+          <g transform="translate(1500)"><path class="boat" d="M0 230C10 222 20 238 30 230L20 206H66V184H96V164H138V142H156V164H204V184H234V206H280L270 230C280 238 290 222 300 230M78 195H222M108 174H192"/><path class="flat-boat" d="M0 230H300"/></g>
+        </g>
+        <use href="#city" x="1800"/>
+      </g>
+      <g class="bus"><path d="M-72 -10V-58Q-72 -66 -64 -66H58Q68 -66 71 -56L76 -32V-10Z" fill="#fff"/><path d="M-60 -54H-34V-34H-60ZM-26 -54H0V-34H-26ZM8 -54H34V-34H8ZM44 -54H60L66 -34H44ZM76 -14H132"/><circle cx="-45" cy="-10" r="10" fill="#fff"/><circle cx="45" cy="-10" r="10" fill="#fff"/></g>
+      <g class="rider"><g class="halo"><path d="M-52.5 -26L-12.5 -22L-25.5 -58H33.5L-12.5 -22M-25.5 -58L-52.5 -26M52.5 -26L30.5 -68C28.5 -76 42.5 -78 46.5 -70M-33.5 -54H-15.5M-24.5 -69V-58"/><circle cx="-52.5" cy="-26" r="26"/><circle cx="52.5" cy="-26" r="26"/></g><path d="M-52.5 -26L-12.5 -22L-25.5 -58H33.5L-12.5 -22M-25.5 -58L-52.5 -26M52.5 -26L30.5 -68C28.5 -76 42.5 -78 46.5 -70M-33.5 -54H-15.5M-24.5 -69V-58"/><circle cx="-52.5" cy="-26" r="26"/><path class="spokes back" d="M-52.5 -50V-2M-76.5 -26H-28.5"/><circle cx="52.5" cy="-26" r="26"/><path class="spokes front" d="M52.5 -50V-2M28.5 -26H76.5"/></g>
+    </svg>
     <form id="form" autocomplete="off" novalidate>
+      <button type="button" id="back" aria-label="Back to the home page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 5.5 4.5 12l6.5 6.5"/></svg></button>
       <div class="ends">
         <div class="end">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 21 19H3Z"/></svg>
@@ -41,23 +53,26 @@
         <button type="button" id="swap" aria-label="Swap start and end"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M3.5 9.5 8 5l4.5 4.5M16 4v15M11.5 14.5 16 19l4.5-4.5"/></svg></button>
       </div>
       <p id="form-note" role="alert"></p>
-      <div class="options">
-      <fieldset><legend class="visually-hidden">Riding</legend>
+      <div id="filters" role="group" aria-label="Change this trip">
+        <button type="button" aria-expanded="false" aria-controls="riding"></button>
+        <button type="button" aria-expanded="false" aria-controls="taking"></button>
+        <button type="button" aria-expanded="false" aria-controls="leaving"></button>
+      </div>
+      <fieldset id="riding"><legend class="visually-hidden">Riding</legend>
         <label><input type="radio" name="bike" value="bike" checked><span>My bike</span></label>
         <label><input type="radio" name="bike" value="ebike"><span>E-bike</span></label>
       </fieldset>
-      <fieldset><legend class="visually-hidden">Taking</legend>
-        <label title="Link light rail, Sounder and streetcars"><input type="checkbox" name="transit" value="train" checked><span>Train</span></label>
-        <label><input type="checkbox" name="transit" value="bus" checked><span>Bus</span></label>
-        <label title="King County Water Taxi"><input type="checkbox" name="transit" value="boat" checked><span>Boat</span></label>
+      <fieldset id="taking"><legend class="visually-hidden">Taking</legend>
+        <label title="Link light rail, Sounder and streetcars"><input type="checkbox" name="transit" value="train" checked><span>Train<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
+        <label><input type="checkbox" name="transit" value="bus" checked><span>Bus<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
+        <label title="King County Water Taxi"><input type="checkbox" name="transit" value="boat" checked><span>Boat<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
       </fieldset>
-      </div>
-      <div class="when">
-        <label class="visually-hidden" for="when">When</label>
-        <select id="when"><option value="now">Leave now</option><option value="depart">Leave at</option><option value="arrive">Arrive by</option></select>
-        <label class="visually-hidden" for="time">Date and time</label>
-        <input id="time" type="datetime-local" hidden>
-      </div>
+      <fieldset id="leaving"><legend class="visually-hidden">When</legend>
+        <label><input type="radio" name="when" value="now" checked><span>Now</span></label>
+        <label><input type="radio" name="when" value="depart"><span>Leave at<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 5 7 9.5 11.5 5"/></svg></span></label>
+        <label><input type="radio" name="when" value="arrive"><span>Arrive by<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 5 7 9.5 11.5 5"/></svg></span></label>
+      </fieldset>
+      <div id="later" hidden><input id="date" type="date" aria-label="Date"><input id="time" type="time" aria-label="Time"></div>
       <button type="submit" id="go">Plan the ride</button>
     </form>
   </section>

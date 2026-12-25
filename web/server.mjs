@@ -13,7 +13,7 @@ import { fromSeattle } from './lib/time.mjs';
 
 const here = import.meta.dirname;
 const FILES = { '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'] };
-for (const f of ['app.js', 'dom.js', 'follow.js', 'geo.js', 'hill.js', 'map.js', 'trip.js']) FILES[`/${f}`] = [f, 'text/javascript'];
+for (const f of ['app.js', 'dom.js', 'follow.js', 'geo.js', 'hill.js', 'map.js', 'scene.js', 'trip.js']) FILES[`/${f}`] = [f, 'text/javascript'];
 const HEADERS = {
   'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",

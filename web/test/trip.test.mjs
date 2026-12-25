@@ -1,15 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setTimes, retime, brokenTransfer, compared } from '../public/trip.js';
+import { setTimes, retime, brokenTransfer, uphillSaved, timeline } from '../public/trip.js';
 import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromSeattle } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
 import { makeSearch } from '../lib/places.mjs';
-import { climbFeet, hillLine } from '../lib/otp.mjs';
+import { climbFeet, dropFeet, hillLine } from '../lib/otp.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
 import { whereOnRoute } from '../public/follow.js';
 import { project, unproject, decodeLine } from '../public/geo.js';
 import { EBIKE } from '../lib/choose.mjs';
+import { stretches } from '../public/hill.js';
+import { ride as sceneRide } from '../public/scene.js';
 
 const MIN = 60000;
 const T = Date.parse('2026-12-28T16:00:00Z'); // 8:00 AM in Seattle
@@ -229,9 +231,37 @@ test('a street on its own, or a corner, beats a shop on that street', () => {
   assert.equal(search('25th and 55th')[0].kind, 'Corner');
 });
 
-test('each option says what it gains or costs next to riding', () => {
-  const ride = option({ ride: 40, climb: 400 });
-  assert.equal(compared(option({ ride: 10, onBoard: 15, climb: 60 }), ride, 'depart', T), '15 min sooner than riding, 340 ft less climbing');
-  assert.equal(compared(option({ ride: 10, onBoard: 45, climb: 390 }), ride, 'now', T), '15 min later than riding');
-  assert.equal(compared(option({ ride: 10, onBoard: 31, climb: 200 }), ride, 'depart', T), 'Same time as riding, 200 ft less climbing');
+test('uphill saved counts only the climb, never the downhill', () => {
+  const ride = { climbFt: 400 };
+  assert.deepEqual(uphillSaved({ climbFt: 62 }, ride), { feet: 340, text: 'uphill saved' });
+  assert.equal(uphillSaved({ climbFt: 390 }, ride).feet, 0);
+  assert.equal(uphillSaved({ climbFt: 500 }, ride).text, 'more uphill than riding');
+});
+
+test('downhill is measured apart from uphill', () => {
+  const profile = [100, 60, null, 70].map((elevation) => ({ elevation }));
+  assert.equal(Math.round(dropFeet(profile)), 131);
+  assert.equal(Math.round(climbFeet(profile)), 33);
+});
+
+test('the hill chart tells climbs from descents', () => {
+  const line = Array.from({ length: 101 }, (_, i) => [i / 100, i <= 50 ? i * 2 : 200 - i * 2]);
+  assert.deepEqual(stretches(line).map((r) => r.up), [true, false]);
+  assert.deepEqual(stretches([[0, 10], [0.5, 10], [1, 10]]).map((r) => r.up), [false]);
+});
+
+test('a trip’s bar has every part and the wait, and adds up to the total', () => {
+  const o = setTimes({ legs: [{ ...bike(6), miles: 1 }, train(20, 42), { ...bike(4), miles: 0.5 }] });
+  const parts = timeline(o);
+  assert.deepEqual(parts.map((p) => p.kind), ['bike', 'wait', 'transit', 'bike']);
+  assert.equal(parts.reduce((n, p) => n + p.minutes, 0), o.minutes);
+});
+
+test('the home page drawing ends where it began, so the loop has no jump', () => {
+  for (const withBus of [true, false]) {
+    const { frames, ms } = sceneRide(withBus);
+    assert.equal(frames.bike[0].transform, frames.bike.at(-1).transform);
+    assert.equal(frames.world.at(-1).transform, 'translateX(-1800.0px)');
+    assert.ok(ms > 15000 && ms < 40000);
+  }
 });

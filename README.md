@@ -58,7 +58,9 @@ The page only answers on your own computer by default. "Use my location" needs l
 - Your bike or an e-bike, and any mix of Train (Link, Sounder, streetcars), Bus and Boat (King County Water Taxi).
 - A street map drawn from the same data, with no outside map service.
 - Each block of a ride is graded: bike path or protected lane, painted lane, quiet street, busy road, or footpath. Dots mean it isn't paved.
-- A hill chart that shows your climbing, and the hill a train or bus carries you over.
+- Change the places, bike, transit or time on the results page; it plans again by itself.
+- Each way there is a bar drawn to scale, with its total time, arrival and uphill feet side by side.
+- A hill chart with feet up and feet down, the hill a train or bus carries you over, and the uphill you save next to riding. Downhill never counts as saved.
 - "Follow me" shows where you are and your next turn while the page is open.
 
 ## How a plan is chosen

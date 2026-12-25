@@ -1,9 +1,10 @@
-import { retime, brokenTransfer, compared, LOAD_BIKE_MIN, UNSURE_MIN } from './trip.js';
+import { retime, brokenTransfer, uphillSaved, timeline, LOAD_BIKE_MIN, UNSURE_MIN } from './trip.js';
 import { project, metresPerUnit } from './geo.js';
 import { el, svg, distance, lineColor, STREETS, INK } from './dom.js';
 import { whereOnRoute } from './follow.js';
 import { createMap } from './map.js';
 import { hillChart } from './hill.js';
+import { playScene } from './scene.js';
 
 const $ = (id) => document.getElementById(id);
 const map = createMap($('map'));
@@ -43,6 +44,7 @@ function remember(place) {
 // ---- Where from, where to ----
 const chosen = { from: null, to: null };
 const note = (text) => { $('form-note').textContent = text; };
+const onResults = () => !document.body.classList.contains('home');
 const showEnds = () => map.setEnds(chosen.from, chosen.to);
 
 function picker(id) {
@@ -59,6 +61,7 @@ function picker(id) {
   function pick(place) {
     set(place); note('');
     if (chosen[other]) input.blur(); else $(other).focus();
+    replan();
   }
   function highlight(i) {
     active = i;
@@ -87,7 +90,7 @@ function picker(id) {
   }
   input.addEventListener('input', () => { chosen[id] = null; clearTimeout(timer); timer = setTimeout(find, 120); });
   input.addEventListener('focus', () => { input.select(); if (!input.value) show(saved.read('recent', []), false); });
-  input.addEventListener('blur', close);
+  input.addEventListener('blur', () => { close(); if (onResults() && !chosen[id]) set(trip[id]); }); // left half typed: put the trip's place back
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !chosen[id] && input.value.trim() && active < 0) { e.preventDefault(); clearTimeout(timer); find(null, true); return; } // Enter always searches
     if (list.hidden) return;
@@ -102,7 +105,7 @@ const pickers = { from: picker('from'), to: picker('to') };
 $('swap').addEventListener('click', () => {
   const { from, to } = chosen;
   pickers.from.set(to); pickers.to.set(from);
-  note('');
+  note(''); replan();
 });
 
 const WHERE = { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 };
@@ -120,15 +123,6 @@ $('locate').addEventListener('click', async () => {
   $('locate').disabled = false;
 });
 
-$('when').addEventListener('change', () => {
-  const later = $('when').value !== 'now';
-  $('time').hidden = !later;
-  if (later && !$('time').value) {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-      .formatToParts(Date.now() + 3600000).map((x) => [x.type, x.value]));
-    $('time').value = `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
-  }
-});
 const form = $('form');
 const choices = () => ({ bike: form.elements.bike.value, transit: [...form.querySelectorAll('[name=transit]:checked')].map((i) => i.value) });
 {
@@ -138,54 +132,111 @@ const choices = () => ({ bike: form.elements.bike.value, transit: [...form.query
     for (const i of form.querySelectorAll('[name=transit]')) i.checked = last.transit.includes(i.value);
   }
 }
-form.addEventListener('change', () => saved.write('choices', choices()));
+const setScene = playScene($('scene'));
+setScene(choices());
+function showWhen() {
+  const later = form.elements.when.value !== 'now';
+  $('later').hidden = !later;
+  if (later && !($('date').value && $('time').value)) { // an hour from now, in Seattle
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      .formatToParts(Date.now() + 3600000).map((x) => [x.type, x.value]));
+    $('date').value ||= `${p.year}-${p.month}-${p.day}`;
+    $('time').value ||= `${p.hour}:${p.minute}`;
+  }
+}
+showWhen(); // the browser may bring back an earlier choice
+form.addEventListener('change', (e) => {
+  if (e.target.name === 'when') showWhen();
+  if (['bike', 'when'].includes(e.target.name) && form.elements.when.value === 'now') openFilter(null);
+  if (['bike', 'transit'].includes(e.target.name)) { saved.write('choices', choices()); setScene(choices()); }
+  if (!e.target.closest('.ends')) { nameFilters(); replan(); }
+});
 
-form.addEventListener('submit', (e) => {
-  e.preventDefault();
+// On the results page the same choices sit behind three buttons, each showing what's picked.
+const FILTERS = [...$('filters').children];
+function openFilter(button) {
+  for (const b of FILTERS) {
+    const open = b === button && b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(open));
+    $(b.getAttribute('aria-controls')).classList.toggle('open', open);
+  }
+}
+for (const b of FILTERS) b.addEventListener('click', () => openFilter(b));
+function nameFilters() {
+  const { bike, transit } = choices(), mode = form.elements.when.value;
+  const rides = transit.join(', ');
+  const [hour, minute] = $('time').value.split(':'); // the day is written under the first instruction
+  const when = `${mode === 'arrive' ? 'By ' : ''}${hour % 12 || 12}:${minute} ${hour < 12 ? 'AM' : 'PM'}`;
+  const names = [bike === 'ebike' ? 'E-bike' : 'My bike', rides ? rides[0].toUpperCase() + rides.slice(1) : 'No transit', mode === 'now' ? 'Now' : when];
+  FILTERS.forEach((b, i) => b.replaceChildren(el('span', {}, names[i]), svg('svg', { viewBox: '0 0 14 14', 'aria-hidden': 'true' }, svg('path', { d: 'M2.5 5 7 9.5 11.5 5' }))));
+}
+nameFilters();
+
+form.addEventListener('submit', (e) => { e.preventDefault(); ask(); });
+function replan() {
+  if (!onResults()) return;
+  for (const id of ['from', 'to']) if (!chosen[id]) pickers[id].set(trip[id]); // half typed: keep the trip's place
+  ask();
+}
+function ask() {
   if (!chosen.from) { note('Pick where you’re starting from the list.'); return $('from').focus(); }
   if (!chosen.to) { note('Pick where you’re going from the list.'); return $('to').focus(); }
-  const mode = $('when').value;
-  if (mode !== 'now' && !$('time').value) { note('Pick a date and time.'); return $('time').focus(); }
-  findTrip({ from: chosen.from, to: chosen.to, when: { mode, time: $('time').value }, ...choices() });
-});
+  const mode = form.elements.when.value;
+  for (const part of ['date', 'time']) if (mode !== 'now' && !$(part).value) { note(`Pick a ${part}.`); return $(part).focus(); }
+  findTrip({ from: chosen.from, to: chosen.to, when: { mode, time: `${$('date').value}T${$('time').value}` }, ...choices() });
+}
 
 // ---- The answer ----
 let trip = null; // what was asked, plus { result, shown, updatedAt, trouble }
 let ticking, refreshing;
 const hills = new Map(); // the hills skipped, by station pair
 
+let asking = 0;
 async function findTrip(ask) {
+  const turn = ++asking, stay = onResults();
+  $('answer').classList.toggle('busy', stay);
+  nameFilters();
   $('go').disabled = true;
   $('go').textContent = 'Planning…';
   note('');
   try {
     const result = await post('/api/plan', { ...ask, from: at(ask.from), to: at(ask.to) });
-    if (result.problem) { goHome(); return note(result.problem); }
+    if (turn !== asking) return; // a newer search is on its way
+    if (result.problem) { noAnswer(); return note(result.problem); }
     remember(ask.from); remember(ask.to);
     trip = { ...ask, result, shown: result.best, updatedAt: result.plannedAt };
     clearInterval(ticking); clearInterval(refreshing);
-    $('home').hidden = true; $('answer').hidden = false;
-    document.querySelector('.badge').hidden = true; $('back').hidden = false;
+    $('answer').hidden = false;
+    document.body.classList.remove('home');
     map.setEnds(ask.from, ask.to);
-    show(result.best);
+    show(result.best, stay);
     ticking = setInterval(tick, 1000);
     refreshing = setInterval(refresh, REFRESH_MS);
-  } catch (error) { goHome(); note(error.message); } finally {
-    $('go').disabled = false;
-    $('go').textContent = 'Plan the ride';
+  } catch (error) { if (turn === asking) { noAnswer(); note(error.message); } } finally {
+    if (turn === asking) {
+      $('answer').classList.remove('busy');
+      $('go').disabled = false;
+      $('go').textContent = 'Plan the ride';
+    }
   }
 }
-function goHome() {
+function noAnswer() { // the search stays put, ready to change
   clearInterval(ticking); clearInterval(refreshing);
   stopFollowing();
-  $('answer').hidden = true; $('home').hidden = false;
-  document.querySelector('.badge').hidden = false; $('back').hidden = true;
+  $('answer').hidden = true;
   map.setTrip(null); showEnds();
 }
-$('back').addEventListener('click', () => { goHome(); scrollTo(0, 0); });
-function show(o) {
+$('back').addEventListener('click', () => {
+  asking++; // drop any search still running
+  $('go').disabled = false; $('go').textContent = 'Plan the ride';
+  noAnswer(); note(''); openFilter(null);
+  document.body.classList.add('home');
+  scrollTo(0, 0);
+});
+function show(o, stay = false) {
   trip.shown = o; trip.trouble = null;
   draw(); map.setTrip(o); getHills(o);
+  if (stay) return; // changing the search in place keeps your spot
   scrollTo(0, 0); document.querySelector('main').scrollTo(0, 0);
   $('leave').focus({ preventScroll: true });
 }
@@ -241,7 +292,7 @@ function tick() {
   }
   $('status').textContent = status.text;
   $('status').classList.toggle('live', Boolean(status.live));
-  $('arrive').textContent = short(isRide(o) && leavingNow() ? now + o.minutes * 60000 : o.arriveAt);
+  if ($('arrive')) $('arrive').textContent = short(isRide(o) && leavingNow() ? now + o.minutes * 60000 : o.arriveAt);
   $('missed').hidden = !leave.missed;
 }
 
@@ -267,6 +318,7 @@ async function planAgain(e) {
   e.target.disabled = true; e.target.textContent = 'Planning…';
   let { from } = trip;
   if (from.mine) { try { from = await locate(); } catch { /* use the last known spot */ } }
+  chosen.from = from;
   const { to, when, bike, transit } = trip;
   await findTrip({ from, to, when, bike, transit });
 }
@@ -320,39 +372,44 @@ const SIGNS = {
   bike: () => svg('svg', { viewBox: '0 0 30 20', role: 'img', 'aria-label': 'Ride' }, svg('path', { d: 'M7 14 11 5h9l3 9M11 5l4 9H7M15 14l5-9-1-3h4M8 3h5' }), svg('circle', { cx: 7, cy: 14, r: 4.8 }), svg('circle', { cx: 23, cy: 14, r: 4.8 })),
   walk: () => svg('svg', { viewBox: '0 0 16 20', role: 'img', 'aria-label': 'Walk', class: 'walk' }, svg('path', { d: 'M8 7v5l-3 6M8 12l4 6M4 11l4-4 4 3' }), svg('circle', { cx: 8.5, cy: 3, r: 1.6 })),
 };
-function steps(x) {
-  const legs = [];
-  for (const l of worthShowing(x)) {
-    const last = legs.at(-1);
-    if (l.kind !== 'transit' && last?.kind === l.kind) last.minutes += l.minutes; else legs.push({ kind: l.kind, minutes: l.minutes, leg: l });
-  }
-  return el('span', { class: 'steps' }, ...legs.map(({ kind, minutes, leg }) => el('span', {},
-    kind === 'transit' ? el('b', { style: `background:${lineColor(x, leg)}` }, lineName(leg)) : SIGNS[kind](), `${Math.max(1, Math.round(minutes))}`, el('span', { class: 'visually-hidden' }, ' min, '))));
+// One bar per way, all drawn to the same scale: a longer bar is a longer trip.
+function bar(x, longest) {
+  return el('span', { class: 'bar', style: `width:${((x.minutes / longest) * 100).toFixed(1)}%` }, ...timeline(x).map(({ kind, minutes, leg }) => el('span', { class: kind, style: `flex-grow:${minutes.toFixed(1)}` },
+    el('b', { style: kind === 'transit' && `background:${lineColor(x, leg)}` }, kind === 'transit' ? lineName(leg) : SIGNS[kind]?.()), kind !== 'wait' && `${Math.max(1, Math.round(minutes))} min`)));
 }
 function ways(o) {
-  const { best, others, ride } = trip.result, now = Date.now();
+  const { best, others, ride } = trip.result, now = Date.now(), byArrival = trip.when.mode === 'arrive';
   const all = [best, ...others, ride].filter((x, i, list) => x && list.findIndex((y) => y === x || key(y) === key(x)) === i);
   if (all.length < 2) return [];
+  const longest = Math.max(...all.map((x) => x.minutes)), head = byArrival ? 'Leave' : 'Arrive';
   return [el('h2', {}, `${all.length} ways to get there`),
+    el('div', { class: 'way-head', 'aria-hidden': 'true' }, el('span', {}, 'Total'), el('span', {}, head), el('span', {}, 'Uphill')),
     el('ul', { class: 'ways' }, ...all.map((x) => {
-      const rides = isRide(x), byArrival = trip.when.mode === 'arrive';
-      const clock = byArrival ? x.leaveAt : rides && leavingNow() ? now + x.minutes * 60000 : x.arriveAt;
-      return el('li', {}, el('button', { type: 'button', 'aria-pressed': String(key(x) === key(o)), onclick: () => show(x) },
-        el('span', { class: 'way' }, el('strong', {}, rides ? 'Ride all the way' : `Ride + ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' + ')}`), steps(x),
-          el('small', {}, rides || !ride ? `${feet(x.climbFt)} of climbing` : compared(x, ride, trip.when.mode, now))),
-        el('span', { class: 'when-there' }, el('small', {}, byArrival ? 'Leave' : 'Arrive'), el('b', {}, short(clock)), el('small', {}, duration(x.minutes)))));
+      const rides = isRide(x), on = key(x) === key(o);
+      const clock = short(byArrival ? x.leaveAt : rides && leavingNow() ? now + x.minutes * 60000 : x.arriveAt);
+      const name = rides ? 'Ride all the way' : `Ride and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
+      return el('li', {}, el('button', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${name}. ${duration(x.minutes)}, ${head.toLowerCase()} ${clock}, ${feet(x.climbFt)} uphill`, onclick: () => show(x) },
+        el('strong', {}, duration(x.minutes)), el('strong', { id: on && !byArrival && 'arrive' }, clock), el('strong', {}, feet(x.climbFt)), bar(x, longest)));
     }))];
 }
 
+// Uphill, downhill, and what this way saves next to riding.
+function rise(o) {
+  const arrow = (d) => svg('svg', { viewBox: '0 0 20 20', 'aria-hidden': 'true' }, svg('path', { d }));
+  const { ride } = trip.result, saves = ride && !isRide(o) && uphillSaved(o, ride);
+  return el('p', { class: 'rise' },
+    el('span', {}, arrow('M3 16 16 4M7 4h9v9'), el('b', {}, feet(o.climbFt)), 'up'),
+    el('span', {}, arrow('M3 4 16 16M16 7v9H7'), el('b', {}, feet(o.dropFt)), 'down'),
+    saves && el('span', { class: saves.feet > 0 ? 'saved' : 'same' }, saves.feet !== 0 && el('b', {}, feet(Math.abs(saves.feet))), saves.text));
+}
+
+// What the ride is like, in one line that also explains the strip under the chart.
 function streetKey(o) {
-  const sums = new Map();
-  let loose = 0;
-  for (const l of o.legs) for (const r of l.streets ?? []) { sums.set(r.kind, (sums.get(r.kind) ?? 0) + r.miles); if (!r.paved) loose += r.miles; }
-  const sample = (color, width, dash) => svg('svg', { viewBox: '0 0 34 12', 'aria-hidden': 'true' }, svg('line', { x1: 0, x2: 34, y1: 6, y2: 6, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash }));
-  const some = (k) => sums.get(k) ?? 0, lanes = some('path') + some('lane');
-  const brief = [[lanes, 'bike lane'], [some('calm'), 'quiet'], [some('busy'), 'busy road'], [loose, 'unpaved']].filter(([n]) => n > 0.03).map(([n, what]) => `${distance(n)} ${what}`).join(', ');
-  return el('details', { class: 'key' }, el('summary', {}, brief || 'Street types'), el('ul', {}, ...Object.entries(STREETS).filter(([k]) => sums.get(k) > 0.03).map(([k, s]) => el('li', {}, sample(s.color, s.width), el('b', {}, distance(sums.get(k))), s.label)),
-    loose > 0.03 && el('li', {}, sample(INK, 5, '5 4'), el('b', {}, distance(loose)), 'of that isn’t paved')));
+  const sums = { lanes: 0, calm: 0, busy: 0, walk: 0, loose: 0 };
+  for (const l of o.legs) for (const r of l.streets ?? []) { sums[r.kind === 'path' || r.kind === 'lane' ? 'lanes' : r.kind] += r.miles; if (!r.paved) sums.loose += r.miles; }
+  const kinds = [['lanes', 'bike lane', STREETS.path], ['calm', 'quiet', STREETS.calm], ['busy', 'busy road', STREETS.busy], ['walk', 'footpath', STREETS.walk], ['loose', 'unpaved', { color: INK, width: 5, dash: '5 4' }]].filter(([k]) => sums[k] > 0.03);
+  return kinds.length > 0 && el('ul', { class: 'key' }, ...kinds.map(([k, label, s]) => el('li', {},
+    svg('svg', { viewBox: '0 0 18 10', 'aria-hidden': 'true' }, svg('line', { x1: 0, x2: 18, y1: 5, y2: 5, stroke: s.color, 'stroke-width': s.width, 'stroke-dasharray': s.dash })), `${distance(sums[k])} ${label}`)));
 }
 function drawHill() {
   const o = trip.shown;
@@ -364,19 +421,22 @@ function draw() {
   const { result, shown: o } = trip;
   const first = o.legs.find((l) => l.kind === 'transit');
   const next = o.next && `${lineName({ ...first, line: o.next.line })} at ${time(o.next.departAt)}, arriving ${time(o.next.arriveAt)}`;
+  const list = ways(o);
   const parts = [
     el('div', { class: 'plate' }, el('h1', { id: 'leave', tabindex: '-1' }),
-      el('dl', {}, el('dt', {}, 'Arrive'), el('dd', { id: 'arrive' }), el('dt', {}, 'In all'), el('dd', {}, duration(o.minutes)))),
+      !list.length && el('dl', {}, el('dt', {}, 'Arrive'), el('dd', { id: 'arrive' }), el('dt', {}, 'In all'), el('dd', {}, duration(o.minutes)))),
     el('p', { class: 'first' }, goTo(o), el('span', { id: 'status' })),
     trip.trouble && el('p', { class: 'alert bad', role: 'alert' }, trip.trouble),
     el('p', { id: 'missed', class: 'alert bad', hidden: true }, 'Plan again to get the next one.'),
     result.note && isRide(o) && el('p', { class: 'alert' }, result.note),
-    ...ways(o),
+    ...list,
+    el('h2', {}, 'The hills'),
+    rise(o),
     el('div', { id: 'hill' }),
     streetKey(o),
     next && el('p', { class: 'alert' }, el('b', {}, 'If you miss it: '), next),
-    el('details', { class: 'turns' }, el('summary', {}, 'Turn by turn'), cueSheet(o)),
-    first && el('p', { class: 'credit' }, `The leave time includes ${LOAD_BIKE_MIN + (first.live ? 0 : UNSURE_MIN)} min to get your bike on board.`),
+    el('details', { class: 'turns' }, el('summary', {}, 'Turn by turn'), cueSheet(o),
+      first && el('p', { class: 'credit' }, `The leave time includes ${LOAD_BIKE_MIN + (first.live ? 0 : UNSURE_MIN)} min to get your bike on board.`)),
     el('button', { type: 'button', class: 'again', onclick: planAgain }, 'Plan again'),
   ];
   const open = [...$('answer').querySelectorAll('details[open]')].map((d) => d.className);

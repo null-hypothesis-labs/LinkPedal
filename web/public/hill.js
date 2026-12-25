@@ -1,8 +1,27 @@
-// The stage profile: your climbing in solid blue, and the hill a train or bus carries you over in hatching.
+// The hill chart: your ride in blue, darker where you climb. Hatching is the ground a train or bus carries you over, orange where it climbs.
 import { svg, distance, lineColor, shortLine, STREETS, INK, RIDE } from './dom.js';
 
+// Splits a height line into stretches that climb and stretches that don't.
+// A climb is steeper than 1% over a block or so, and gains at least 10 ft; smaller bumps join what's around them.
+export function stretches(line, reach = 0.04) {
+  const out = [];
+  let a = 0, b = 0;
+  line.forEach(([d], i) => {
+    while (line[a][0] < d - reach) a++;
+    while (b < line.length - 1 && line[b][0] < d + reach) b++;
+    const up = line[b][1] - line[a][1] > (line[b][0] - line[a][0]) * 5280 * 0.01, last = out.at(-1);
+    if (!last || last.up !== up) { if (last) last.to = i; out.push({ up, from: i, to: i }); } else last.to = i;
+  });
+  const joined = [];
+  for (const r of out) {
+    const up = r.up && line[r.to][1] - line[r.from][1] >= 10, last = joined.at(-1);
+    if (last?.up === up) last.to = r.to; else joined.push({ ...r, up });
+  }
+  return joined.filter((r) => r.to > r.from);
+}
+
 export function hillChart(option, skipped, width) {
-  const H = 156, top = 34, base = 124;
+  const H = 128, top = 8, base = 94;
   const legs = option.legs.filter((l) => l.kind === 'transit' || l.miles > 0.02);
   const ridden = legs.reduce((n, l) => n + (l.miles ?? 0), 0);
   const rides = legs.filter((l) => l.kind === 'transit').length;
@@ -23,19 +42,19 @@ export function hillChart(option, skipped, width) {
   const range = Math.max(high - low, 150); // so a flat ride looks flat
   const y = (h) => base - ((h - low) / range) * (base - top);
   const shape = (p) => p.data.map(([d, h]) => `${(p.x + (d / p.miles) * p.w).toFixed(1)} ${y(h).toFixed(1)}`);
-  const area = (p, props) => p.data.length > 1 && svg('path', { d: `M${p.x} ${base}L${shape(p).join('L')}L${p.x + p.w} ${base}Z`, ...props });
+  const areas = (p, climb, rest) => {
+    const at = shape(p), foot = (i) => `${at[i].split(' ')[0]} ${base}`;
+    return stretches(p.data).map(({ up, from, to }) => svg('path', { d: `M${foot(from)}L${at.slice(from, to + 1).join('L')}L${foot(to)}Z`, fill: up ? climb : rest }));
+  };
 
   const out = [];
   parts.forEach((p, i) => {
-    if (p.l.kind !== 'transit') { out.push(area(p, { fill: '#e3eafc' }), p.data.length > 1 && svg('path', { d: `M${shape(p).join('L')}`, fill: 'none', stroke: RIDE, 'stroke-width': 2.5 })); return; }
-    out.push(area(p, { fill: 'url(#hatch)' }));
+    if (p.l.kind !== 'transit') { out.push(...areas(p, '#a9bdf6', '#e6ecfd'), p.data.length > 1 && svg('path', { d: `M${shape(p).join('L')}`, fill: 'none', stroke: RIDE, 'stroke-width': 2.5 })); return; }
+    out.push(...areas(p, 'url(#hatch-up)', 'url(#hatch)'));
     const a = y(parts[i - 1]?.data.at(-1)?.[1] ?? p.data[0]?.[1] ?? low), b = y(parts[i + 1]?.data[0]?.[1] ?? p.data.at(-1)?.[1] ?? low);
     const track = { x1: p.x, y1: a, x2: p.x + p.w, y2: b };
     out.push(svg('line', { ...track, stroke: lineColor(option, p.l), 'stroke-width': 8 }), svg('line', { ...track, stroke: '#fff', 'stroke-width': 4, 'stroke-dasharray': '9 9' }));
   });
-  const saved = Math.round(parts.reduce((n, p) => n + (p.l.kind === 'transit' ? skipped.get(p.l)?.climbFt ?? 0 : 0), 0));
-  const climbed = `${Math.round(option.climbFt)} ft of climbing`;
-  out.push(svg('text', { x: 18, y: 17, class: 'skip' }, saved >= 30 ? `${climbed}, ${saved} ft skipped` : climbed));
   // Under the ground line: what each stretch is like to ride.
   for (const p of parts) {
     if (p.l.kind === 'transit') continue;
@@ -52,8 +71,8 @@ export function hillChart(option, skipped, width) {
     const text = p.l.kind === 'transit' ? shortLine(p.l) : distance(p.l.miles);
     out.push(svg('text', { x: p.x + p.w / 2, y: H - 6, 'text-anchor': 'middle', class: 'under', style: p.l.kind === 'transit' && `font-weight:700;fill:${lineColor(option, p.l)}` }, text));
   }
-  const words = `${Math.round(option.climbFt)} feet of climbing on the bike.${parts.map((p) => (skipped.get(p.l)?.climbFt >= 30 ? ` The ride on ${p.l.line} skips ${Math.round(skipped.get(p.l).climbFt)} feet.` : '')).join('')}`;
-  return svg('svg', { viewBox: `0 0 ${width} ${H}`, class: 'hill', role: 'img', 'aria-label': words },
-    svg('defs', {}, svg('pattern', { id: 'hatch', width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, svg('rect', { width: 6, height: 6, fill: '#fff' }), svg('line', { x1: 0, x2: 0, y1: 0, y2: 6, stroke: '#c4c8ce', 'stroke-width': 1.4 }))),
+  const hatch = (id, color) => svg('pattern', { id, width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, svg('rect', { width: 6, height: 6, fill: '#fff' }), svg('line', { x1: 0, x2: 0, y1: 0, y2: 6, stroke: color, 'stroke-width': 1.8 }));
+  return svg('svg', { viewBox: `0 0 ${width} ${H}`, class: 'hill', role: 'img', 'aria-label': 'Hills along the trip. The numbers are written above.' },
+    svg('defs', {}, hatch('hatch', '#d3d6da'), hatch('hatch-up', '#e14a20')),
     ...out.filter(Boolean));
 }

@@ -24,13 +24,31 @@ export function retime(option, updates) {
   return setTimes({ ...option, legs });
 }
 
-// What an option gains or costs next to riding all the way, in words. mode: 'now', 'depart' or 'arrive'.
-export function compared(option, ride, mode, now) {
-  const rideEnds = mode === 'now' ? now + ride.minutes * 60000 : ride.arriveAt;
-  const later = Math.round((mode === 'arrive' ? ride.leaveAt - option.leaveAt : option.arriveAt - rideEnds) / 60000);
-  const time = Math.abs(later) < 2 ? 'Same time as riding' : mode === 'arrive' ? `Leave ${Math.abs(later)} min ${later > 0 ? 'earlier' : 'later'} than riding` : `${Math.abs(later)} min ${later > 0 ? 'later' : 'sooner'} than riding`;
-  const flatter = Math.round((ride.climbFt - option.climbFt) / 10) * 10;
-  return Math.abs(flatter) < 20 ? time : `${time}, ${Math.abs(flatter)} ft ${flatter > 0 ? 'less' : 'more'} climbing`;
+// The uphill an option saves next to riding all the way. Going downhill was never work, so it doesn't count.
+export function uphillSaved(option, ride) {
+  const saved = Math.round((ride.climbFt - option.climbFt) / 10) * 10;
+  if (Math.abs(saved) < 30) return { feet: 0, text: 'About as much uphill as riding' };
+  return { feet: saved, text: saved > 0 ? 'uphill saved' : 'more uphill than riding' };
+}
+
+// The parts of a trip in order, with the waits between them, for drawing to scale.
+export function timeline(option) {
+  const out = [];
+  let clock = option.leaveAt;
+  for (const l of option.legs) {
+    if (l.kind === 'transit') {
+      const wait = (l.departAt - clock) / 60000;
+      if (wait >= 1) out.push({ kind: 'wait', minutes: wait });
+      out.push({ kind: 'transit', minutes: l.minutes, leg: l });
+      clock = l.arriveAt;
+    } else {
+      clock += l.minutes * 60000;
+      if (l.miles <= 0.02) continue; // the last few feet inside a station
+      const last = out.at(-1);
+      if (last?.kind === l.kind) last.minutes += l.minutes; else out.push({ kind: l.kind, minutes: l.minutes, leg: l });
+    }
+  }
+  return out;
 }
 
 // True when a delay breaks a transfer: the next ride leaves before the rider can reach it.

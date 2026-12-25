@@ -83,6 +83,8 @@ export function climbFeet(profile) {
   return up * 3.281;
 }
 
+export const dropFeet = (profile) => climbFeet([...(profile ?? [])].reverse());
+
 export function toOption(pattern, isLive) {
   const legs = pattern.legs.map((l) => {
     const minutes = l.duration / 60;
@@ -97,7 +99,7 @@ export function toOption(pattern, isLive) {
     }
     return {
       kind: l.mode === 'bicycle' ? 'bike' : 'walk', from: l.fromPlace.name, to: l.toPlace.name, minutes,
-      miles: l.distance / 1609.34, climbFt: climbFeet(l.elevationProfile), steps: toSteps(l.steps),
+      miles: l.distance / 1609.34, climbFt: climbFeet(l.elevationProfile), dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
       points, hill: hillLine(l.elevationProfile),
     };
   });
@@ -105,7 +107,7 @@ export function toOption(pattern, isLive) {
   const transit = legs.filter((l) => l.kind === 'transit');
   const option = {
     legs, rideMin: sum('bike', (l) => l.minutes), onBoardMin: sum('transit', (l) => l.minutes),
-    miles: sum('bike', (l) => l.miles), climbFt: sum('bike', (l) => l.climbFt),
+    miles: sum('bike', (l) => l.miles), climbFt: sum('bike', (l) => l.climbFt), dropFt: sum('bike', (l) => l.dropFt),
     transfers: Math.max(0, transit.length - 1), rail: transit.length > 0 && transit.every((l) => l.service !== 'Bus'),
     minutes: legs.reduce((n, l) => n + l.minutes, 0),
   };
