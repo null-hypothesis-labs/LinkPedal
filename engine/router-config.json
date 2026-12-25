@@ -1,4 +1,5 @@
 {
+  "routingDefaults": { "accessEgress": { "maxStopCount": 6000 } },
   "updaters": [
     {
       "type": "stop-time-updater",

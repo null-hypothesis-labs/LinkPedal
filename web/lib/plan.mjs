@@ -1,5 +1,6 @@
 // One request in, one recommended plan out.
-import { choose, BALANCED, EBIKE, LIME } from './choose.mjs';
+import { choose, worthBoarding, BALANCED, EBIKE, LIME } from './choose.mjs';
+import { bestStops } from './stops.mjs';
 
 const AREA = { south: 47.4, north: 47.85, west: -122.46, east: -122.1 }; // the map we loaded
 export const inArea = (p) => p.lat >= AREA.south && p.lat <= AREA.north && p.lon >= AREA.west && p.lon <= AREA.east;
@@ -33,17 +34,38 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   const [ride, near] = await Promise.all([otp.ride({ from, to, at, bike }), search(60, 15)]);
   const found = near.options.length || !transit.length ? near : await search(300, 30); // a longer ride to the stop, or a long wait at night
 
-  for (const o of found.options) {
+  const clock = (o) => {
     o.elapsedMin = (arriveBy ? at - o.leaveAt : o.arriveAt - at) / 60000;
     o.idleMin = Math.max(0, o.elapsedMin - o.minutes);
-  }
+    return o;
+  };
+  // Several searches find the same trip. Keep one of each, or a trip we replace below could come back.
+  // The same bus with a Lime at the end and with a walk at the end are two trips.
+  const same = (o) => o.legs.map((l) => l.id ?? `${l.lime ?? l.kind} ${l.minutes.toFixed(1)}`).join();
+  let options = [...new Map(found.options.map((o) => [same(o), clock(o)])).values()];
   const whole = ride.option;
   if (whole) {
     whole.leaveAt = arriveBy ? at - whole.minutes * 60000 : at;
     whole.arriveAt = whole.leaveAt + whole.minutes * 60000;
     whole.elapsedMin = whole.minutes;
   }
-  const { best, others } = choose(found.options, whole, when.mode === 'now', { bike: BALANCED, ebike: EBIKE, lime: LIME }[bike]);
+  const weights = { bike: BALANCED, ebike: EBIKE, lime: LIME }[bike];
+  const pick = () => choose(options, whole, when.mode === 'now', weights);
+  let { best, others } = pick();
+  // No trip is shown before its stops are compared with the others on the same bus or train. A better stop can change the pick, so pick again.
+  const earnsItsPlace = (o) => usable(o) && worthBoarding(clock(o), whole, weights);
+  const checked = new Set([whole, null]);
+  for (let round = 0; round < 3; round++) {
+    const fresh = [best, ...others].filter((o) => !checked.has(o));
+    if (!fresh.length) break;
+    await Promise.all(fresh.map(async (o) => {
+      const better = await bestStops(o, { from, to, at, bike, weights, usable: earnsItsPlace }, { otp, feeds, now }).catch((e) => { console.error('Couldn’t compare the stops:', e.message); return o; });
+      checked.add(better);
+      if (better !== o) options = options.map((x) => (x === o ? clock(better) : x));
+    }));
+    ({ best, others } = pick());
+  }
+  for (const o of [best, ...others]) if (o?.nextAbout) o.next ??= o.nextAbout;
   if (!best && bike === 'lime') return { problem: NO_LIME };
   if (!best) return { problem: WHY_NONE[found.errors[0]] ?? 'We couldn’t find a way to make this trip.' };
   // Grade every block of the rides we show: bike lane, quiet street, busy road, paved or not.

@@ -23,7 +23,25 @@ const LEG = `id mode duration distance realtime expectedStartTime expectedEndTim
   interchangeFrom{staySeated} rentedBike fromPlace{name quay{id}} toPlace{name} ${STOPS} pointsOnLink{points} elevationProfile{distance elevation}
   steps{streetName relativeDirection distance bogusName latitude longitude}`;
 
-const point = (p) => `{coordinates:{latitude:${p.lat},longitude:${p.lon}}}`;
+const point = (p) => (p.stop ? `{place:${JSON.stringify(p.stop)}}` : `{coordinates:{latitude:${p.lat},longitude:${p.lon}}}`);
+
+// The engine names a ride by packing the trip, the day, and the numbers and ids of the two stops. These read that name and write it with other stops.
+export function readLegId(id) {
+  const b = Buffer.from(id, 'base64');
+  let i = 6; // after Java's own header
+  const text = () => { const n = b.readUInt16BE(i); i += 2 + n; return b.toString('utf8', i - n, i); };
+  const number = () => { i += 4; return b.readInt32BE(i - 4); };
+  try {
+    const name = { kind: text(), trip: text(), day: text(), on: number(), off: number(), onId: text(), offId: text(), rest: text() };
+    return name.kind === 'SCHEDULED_TRANSIT_LEG_V3' && i === b.length ? name : null;
+  } catch { return null; }
+}
+export function writeLegId(n) {
+  const text = (s) => { const b = Buffer.from(s), size = Buffer.alloc(2); size.writeUInt16BE(b.length); return Buffer.concat([size, b]); };
+  const number = (v) => { const b = Buffer.alloc(4); b.writeInt32BE(v); return b; };
+  const body = Buffer.concat([text(n.kind), text(n.trip), text(n.day), number(n.on), number(n.off), text(n.onId), text(n.offId), text(n.rest)]);
+  return Buffer.concat([Buffer.from([0xac, 0xed, 0, 5, 0x77, body.length]), body]).toString('base64');
+}
 
 export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
   async function ask(query) {
@@ -69,6 +87,31 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
       .filter((o) => bike !== 'lime' || (o.legs.some((l) => l.lime) && onFoot(o) <= LIME_WALK)).sort((a, b) => a.minutes - b.minutes);
     return { option: ways[0] ?? null, errors: found[0].routingErrors.map((e) => e.code) };
   }
+  // Every stop on this bus or train's whole run, with its times. on and off say where in the list the rider gets on and off.
+  async function run(leg) {
+    const name = readLegId(leg.id);
+    if (!name) return { calls: [] };
+    const data = await ask(`{leg(id:${JSON.stringify(leg.id)}){serviceJourneyEstimatedCalls{stopPositionInPattern expectedArrivalTime expectedDepartureTime forBoarding forAlighting cancellation quay{id latitude longitude}}}}`);
+    const calls = (data.leg?.serviceJourneyEstimatedCalls ?? []).map((c) => ({
+      at: c.stopPositionInPattern, id: c.quay.id, lat: c.quay.latitude, lon: c.quay.longitude, on: c.forBoarding && !c.cancellation, off: c.forAlighting && !c.cancellation,
+      arriveAt: Date.parse(c.expectedArrivalTime), departAt: Date.parse(c.expectedDepartureTime),
+    }));
+    return { calls, on: name.on, off: name.off };
+  }
+  // The same bus or train between other stops.
+  async function hop(leg, { on, off }, feeds, now) {
+    const name = readLegId(leg.id);
+    const id = writeLegId({ ...name, ...(on && { on: on.at, onId: on.id }), ...(off && { off: off.at, offId: off.id }) });
+    const l = (await ask(`{leg(id:${JSON.stringify(id)}){${LEG}}}`)).leg;
+    return l && toLeg(l, (x) => isLive(x, feeds, now));
+  }
+  // How to cover one end of a trip: by bike or, with a Lime, on one or on foot. One end can be a stop.
+  async function ways({ from, to, at, bike }) {
+    const modes = bike === 'lime' ? [LIME, 'foot'] : ['bicycle'];
+    const found = await ask(`{${modes.map((mode) => `${mode}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
+      ${BIKES[bike]},modes:{directMode:${mode}}){tripPatterns{legs{${LEG}}}}`).join(' ')}}`);
+    return Object.values(found).flatMap((t) => t.tripPatterns.slice(0, 1)).map((p) => p.legs.map((l) => toLeg(l, () => false, bike)));
+  }
   async function refresh(ids, feeds, now) {
     const data = await ask(`{${ids.map((id, i) => `l${i}:leg(id:${JSON.stringify(id)}){realtime expectedStartTime expectedEndTime line{id} fromEstimatedCall{cancellation} ${STOPS}}`).join(' ')}}`);
     return Object.fromEntries(ids.map((id, i) => {
@@ -79,7 +122,7 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
       }];
     }));
   }
-  return { trips, ride, refresh };
+  return { trips, ride, refresh, run, hop, ways, sumUp };
 }
 
 // The stops passed between getting on and getting off.
@@ -109,26 +152,30 @@ export function climbFeet(profile) {
 
 export const dropFeet = (profile) => climbFeet([...(profile ?? [])].reverse());
 
-export function toOption(pattern, isLive, bike = 'bike') {
-  const legs = pattern.legs.map((l) => {
-    const minutes = l.duration / 60;
-    const points = decodeLine(l.pointsOnLink?.points ?? '');
-    if (l.line) {
-      return {
-        stay: l.interchangeFrom?.staySeated || undefined, // the same bus, going on under a new number
-        kind: 'transit', id: l.id, service: serviceName(l.line), line: l.line.publicCode ?? '',
-        toward: l.fromEstimatedCall?.destinationDisplay?.frontText ?? '',
-        from: l.fromPlace.name, to: l.toPlace.name, stopId: stopNumber(l.fromPlace.quay?.id), stops: toStops(l),
-        departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime), minutes, live: isLive(l), points,
-      };
-    }
-    const riding = l.mode === 'bicycle', miles = l.distance / 1609.34, climbFt = climbFeet(l.elevationProfile);
+function toLeg(l, isLive, bike = 'bike') {
+  const minutes = l.duration / 60;
+  const points = decodeLine(l.pointsOnLink?.points ?? '');
+  if (l.line) {
     return {
-      kind: riding ? 'bike' : 'walk', lime: l.rentedBike ? (l.fromPlace.name === 'scooter' ? 'scooter' : 'bike') : undefined, from: l.fromPlace.name, to: l.toPlace.name,
-      minutes: riding && bike !== 'bike' ? motorMinutes(minutes, miles, climbFt) : minutes, miles, climbFt, dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
-      points, hill: hillLine(l.elevationProfile),
+      stay: l.interchangeFrom?.staySeated || undefined, // the same bus, going on under a new number
+      kind: 'transit', id: l.id, service: serviceName(l.line), line: l.line.publicCode ?? '',
+      toward: l.fromEstimatedCall?.destinationDisplay?.frontText ?? '',
+      from: l.fromPlace.name, to: l.toPlace.name, stopId: stopNumber(l.fromPlace.quay?.id), stops: toStops(l),
+      departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime), minutes, live: isLive(l), points,
     };
-  });
+  }
+  const riding = l.mode === 'bicycle', miles = l.distance / 1609.34, climbFt = climbFeet(l.elevationProfile);
+  return {
+    kind: riding ? 'bike' : 'walk', lime: l.rentedBike ? (l.fromPlace.name === 'scooter' ? 'scooter' : 'bike') : undefined, from: l.fromPlace.name, to: l.toPlace.name,
+    minutes: riding && bike !== 'bike' ? motorMinutes(minutes, miles, climbFt) : minutes, miles, climbFt, dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
+    points, hill: hillLine(l.elevationProfile),
+  };
+}
+
+export const toOption = (pattern, isLive, bike) => sumUp(pattern.legs.map((l) => toLeg(l, isLive, bike)));
+
+// The totals and times of a trip made of these legs.
+function sumUp(legs) {
   const sum = (kind, f) => legs.filter((l) => l.kind === kind).reduce((n, l) => n + f(l), 0);
   const transit = legs.filter((l) => l.kind === 'transit');
   const option = {

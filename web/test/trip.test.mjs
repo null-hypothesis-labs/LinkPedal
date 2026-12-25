@@ -6,7 +6,8 @@ import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromSeattle } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
 import { makeSearch } from '../lib/places.mjs';
-import { climbFeet, dropFeet, hillLine, toOption, stopNumber, motorMinutes, makeOtp } from '../lib/otp.mjs';
+import { climbFeet, dropFeet, hillLine, toOption, stopNumber, motorMinutes, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
+import { bestStops } from '../lib/stops.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
 import { along, nextTurn, begin, advance, guide } from '../public/follow.js';
 import { project, unproject, decodeLine } from '../public/geo.js';
@@ -304,7 +305,7 @@ test('a Lime for less than a quarter mile isn’t offered, a short last leg is',
   const trip = (last) => setTimes({ legs: [walk(2), train(5, 9, { service: 'Bus' }), walk(1), lime(last)], rideMin: last, onBoardMin: 4, waitMin: 5, climbFt: 0, transfers: 0, rail: false, minutes: 10 + last });
   const ends = { from: { lat: 47.66, lon: -122.3 }, to: { lat: 47.65, lon: -122.31 } };
   const ask = (last) => plan({ ...ends, when: { mode: 'now' }, bike: 'lime' }, {
-    otp: { trips: async () => ({ options: [trip(last)], errors: [] }), ride: async () => ({ option: { legs: [walk(2), lime(7)], rideMin: 7, onBoardMin: 0, waitMin: 2, climbFt: 0, transfers: 0, minutes: 9 } }) },
+    otp: { run: async () => ({ calls: [] }), trips: async () => ({ options: [trip(last)], errors: [] }), ride: async () => ({ option: { legs: [walk(2), lime(7)], rideMin: 7, onBoardMin: 0, waitMin: 2, climbFt: 0, transfers: 0, minutes: 9 } }) },
     feedTimes: async () => ({}), streets: { toStreet: (p) => p, describe: () => ({ runs: [] }) },
   }, T);
   const boards = (r) => [r.best, ...r.others].some((o) => o.legs.some((l) => l.kind === 'transit'));
@@ -344,6 +345,60 @@ test('a stop the engine calls too similar is still ours to choose, one outside t
   const place = { lat: 47.6, lon: -122.3 };
   const { options } = await makeOtp('x', { fetcher }).trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'bike', transit: ['bus'], transfers: 0 }, {}, T);
   assert.deepEqual([...new Set(options.map((o) => o.legs[0].to))], ['far', 'near']);
+});
+
+test('the same bus ending with a Lime isn’t lost to the one ending with a walk', async () => {
+  const lime = (minutes) => ({ ...bike(minutes), miles: minutes / 5, climbFt: 0, lime: 'scooter' });
+  const trip = (last) => setTimes({ legs: [{ kind: 'walk', minutes: 2 }, train(5, 9, { service: 'Bus' }), last], rideMin: last.lime ? last.minutes : 0, onBoardMin: 4, waitMin: 4, climbFt: 0, transfers: 0, rail: false });
+  const ways = [trip(lime(1.5)), trip({ kind: 'walk', minutes: 9 })];
+  for (const options of [ways, [...ways].reverse()]) {
+    const r = await plan({ from: { lat: 47.66, lon: -122.3 }, to: { lat: 47.65, lon: -122.31 }, when: { mode: 'now' }, bike: 'lime' }, {
+      otp: { run: async () => ({ calls: [] }), trips: async () => ({ options, errors: [] }), ride: async () => ({ option: { legs: [lime(7)], rideMin: 7, onBoardMin: 0, waitMin: 0, climbFt: 0, transfers: 0, minutes: 7 } }) },
+      feedTimes: async () => ({}), streets: { toStreet: (p) => p, describe: () => ({ runs: [] }) },
+    }, T);
+    assert.ok([r.best, ...r.others].some((o) => o.legs.at(-1).lime && o.legs.length === 3));
+  }
+});
+
+test('the engine’s name for a ride can be read and written with another stop', () => {
+  const id = writeLegId({ kind: 'SCHEDULED_TRANSIT_LEG_V3', trip: 'kcm:1', day: '2026-12-28', on: 78, off: 83, onId: 'kcm:10', offId: 'kcm:20', rest: '' });
+  assert.equal(Buffer.from(id, 'base64').subarray(0, 5).toString('hex'), 'aced000577');
+  assert.deepEqual(readLegId(writeLegId({ ...readLegId(id), off: 84, offId: 'kcm:21' })), { ...readLegId(id), off: 84, offId: 'kcm:21' });
+  assert.equal(readLegId('a'), null);
+});
+
+// A bus along one street, a stop every half mile, a stop a minute. The ride from the end of the street is long, from the middle short.
+const oneStreet = (rideFrom) => {
+  const calls = [...Array(8)].map((_, i) => ({ at: i, id: `s${i}`, lat: 47.6 + i * 0.002, lon: -122.3, on: true, off: true, arriveAt: at(10 + i), departAt: at(10 + i) }));
+  const ride = (minutes) => ({ ...bike(minutes), climbFt: 0, miles: minutes / 6 });
+  const bus = (on, off) => ({ ...train(10 + on, 10 + off, { service: 'Bus' }), id: `${on}-${off}` });
+  const sumUp = (legs) => setTimes({ legs, rideMin: legs.filter((l) => l.kind === 'bike').reduce((n, l) => n + l.minutes, 0) });
+  const otp = {
+    sumUp, run: async (l) => ({ calls, on: Number(l.id[0]), off: Number(l.id[2]) }),
+    hop: async (l, { on, off }) => bus(on?.at ?? Number(l.id[0]), off?.at ?? Number(l.id[2])),
+    ways: async ({ from, to }) => [[ride(rideFrom(Number((from.stop ?? to.stop)[1]), Boolean(from.stop)))]],
+  };
+  return { otp, trip: (on, off) => sumUp([ride(rideFrom(on, false)), bus(on, off), ride(rideFrom(off, true))]) };
+};
+const middle = { from: { lat: 47.602, lon: -122.3 }, to: { lat: 47.608, lon: -122.3 }, at: T, bike: 'bike' };
+
+test('a trip never rides past the best stop, gets off too soon, or boards at a worse one', async () => {
+  const { otp, trip } = oneStreet((stop, leaving) => 2 + 3 * Math.abs(stop - (leaving ? 4 : 1)));
+  const stops = async (on, off, more = {}) => (await bestStops(trip(on, off), { ...middle, ...more }, { otp })).legs[1].id;
+  assert.equal(await stops(1, 6), '1-4'); // past it, and back
+  assert.equal(await stops(1, 2), '1-4'); // too soon
+  assert.equal(await stops(0, 4), '1-4'); // on too early
+  assert.equal(await stops(1, 4), '1-4'); // already right
+  assert.equal(await stops(1, 6, { usable: () => false }), '1-6'); // nothing we wouldn’t offer
+});
+
+test('when the stops can’t be compared, the trip is still shown', async () => {
+  const { otp, trip } = oneStreet(() => 5);
+  const r = await plan({ ...middle, to: { lat: 47.64, lon: -122.3 }, when: { mode: 'now' } }, {
+    otp: { ...otp, run: async () => { throw new Error('busy'); }, trips: async () => ({ options: [{ ...trip(1, 6), onBoardMin: 5, waitMin: 2, climbFt: 0, transfers: 0 }], errors: [] }), ride: async () => ({ option: null, errors: [] }) },
+    feedTimes: async () => ({}), streets: { toStreet: (p) => p, describe: () => ({ runs: [] }) },
+  }, T);
+  assert.equal(r.best.legs[1].id, '1-6');
 });
 
 test('only Limes that are free right now go on the map', () => {
