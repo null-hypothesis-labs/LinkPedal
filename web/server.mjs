@@ -7,14 +7,13 @@ import { join } from 'node:path';
 import { loadSearch } from './lib/places.mjs';
 import { makeFeeds } from './lib/feeds.mjs';
 import { makeOtp } from './lib/otp.mjs';
-import { plan, inArea } from './lib/plan.mjs';
+import { plan, skippedHill, inArea } from './lib/plan.mjs';
+import { makeStreets } from './lib/streets.mjs';
 import { fromSeattle } from './lib/time.mjs';
 
 const here = import.meta.dirname;
-const FILES = {
-  '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'],
-  '/trip.js': ['trip.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'],
-};
+const FILES = { '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'] };
+for (const f of ['app.js', 'dom.js', 'follow.js', 'geo.js', 'hill.js', 'map.js', 'trip.js']) FILES[`/${f}`] = [f, 'text/javascript'];
 const HEADERS = {
   'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -33,6 +32,9 @@ function readWhen(w) {
   }
   return { mode: 'now' };
 }
+const readBike = (b) => (b === 'ebike' ? 'ebike' : 'bike');
+const KINDS = ['train', 'bus', 'boat'];
+const readTransit = (t) => (Array.isArray(t) ? KINDS.filter((k) => t.includes(k)) : KINDS);
 async function readBody(req) {
   let text = '';
   for await (const chunk of req) {
@@ -42,12 +44,15 @@ async function readBody(req) {
   try { return JSON.parse(text) ?? {}; } catch { throw new BadRequest('That request isn’t readable.'); }
 }
 
-export function makeServer({ search, otp, feedTimes }) {
+export function makeServer({ search, otp, feedTimes, streets }) {
   const api = {
     '/api/search': async ({ text, near }) => ({
       places: search(String(text ?? '').slice(0, 100), near && inArea(readPoint(near)) ? readPoint(near) : undefined),
     }),
-    '/api/plan': ({ from, to, when }) => plan({ from: readPoint(from), to: readPoint(to), when: readWhen(when) }, otp, feedTimes),
+    '/api/plan': ({ from, to, when, bike, transit }) => plan({
+      from: readPoint(from), to: readPoint(to), when: readWhen(when), bike: readBike(bike), transit: readTransit(transit),
+    }, { otp, feedTimes, streets }),
+    '/api/hill': ({ from, to, bike }) => skippedHill({ from: readPoint(from), to: readPoint(to), bike: readBike(bike) }, { otp, streets }),
     '/api/refresh': async ({ ids }) => {
       if (!Array.isArray(ids) || !ids.length || ids.length > 6 || !ids.every((id) => /^[\w+/=-]{1,600}$/.test(id))) throw new BadRequest('Nothing to refresh.');
       const now = Date.now();
@@ -61,6 +66,12 @@ export function makeServer({ search, otp, feedTimes }) {
     try {
       if (req.method === 'POST' && Object.hasOwn(api, path)) return json(200, await api[path](await readBody(req)));
       if (req.method === 'GET' && Object.hasOwn(FILES, path)) return send(200, FILES[path][1], await readFile(join(here, 'public', FILES[path][0])));
+      const tile = req.method === 'GET' && path.match(/^\/map\/(far|\d{1,5}_\d{1,5})$/);
+      if (tile) {
+        const data = await readFile(join(here, 'data/map', `${tile[1]}.json.gz`)).catch(() => null);
+        if (!data) return json(404, { problem: 'Outside the map.' });
+        return res.writeHead(200, { ...HEADERS, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'max-age=3600' }).end(data);
+      }
       return json(404, { problem: 'Not found.' });
     } catch (error) {
       if (error instanceof BadRequest) return json(400, { problem: error.message });
@@ -72,13 +83,13 @@ export function makeServer({ search, otp, feedTimes }) {
 
 if (import.meta.main) {
   const index = join(here, 'data/places.tsv');
-  if (!existsSync(index)) {
-    console.error('The place search is missing. Run: npm run places');
+  if (!existsSync(index) || !existsSync(join(here, 'data/map/far.json.gz'))) {
+    console.error('The map data is missing. Run: npm run places, then npm run map');
     process.exit(1);
   }
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST ?? '127.0.0.1'; // only this computer, unless HOST says otherwise
   const feedTimes = makeFeeds(join(here, '../engine/router-config.json'));
   const otp = makeOtp(process.env.OTP_URL ?? 'http://localhost:8080/otp/transmodel/v3');
-  makeServer({ search: loadSearch(index), otp, feedTimes }).listen(port, host, () => console.log(`LinkPedal is at http://localhost:${port}/`));
+  makeServer({ search: loadSearch(index), otp, feedTimes, streets: makeStreets(join(here, 'data/map')) }).listen(port, host, () => console.log(`LinkPedal is at http://localhost:${port}/`));
 }

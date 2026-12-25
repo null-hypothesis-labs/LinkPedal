@@ -1,15 +1,11 @@
 // Builds data/places.tsv, the local place search, from the OpenStreetMap file.
 // Run once, and again after the map file changes: npm run places
-import { spawn, execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { createInterface } from 'node:readline';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { features } from './lib/osm.mjs';
 
-const run = promisify(execFile);
 const here = import.meta.dirname;
-const MAP = join(here, '../engine/seattle.osm.pbf');
 
 // Which tag makes a named thing worth finding, its label, and how high it ranks.
 const KINDS = [
@@ -24,7 +20,7 @@ const KINDS = [
   ['office', () => ['Office', 3]],
   ['historic', () => ['Landmark', 3]],
   ['natural', (v) => (v === 'beach' || v === 'peak' ? [label(v), 5] : null)],
-  ['landuse', (v) => (v === 'retail' || v === 'commercial' ? ['Shopping area', 5] : null)],
+  ['landuse', (v) => (v === 'retail' || v === 'commercial' ? ['Shopping area', 5] : v === 'residential' ? ['Homes', 4] : null)],
   ['craft', (v) => [label(v), 2]],
   ['building', () => ['Building', 2]],
 ];
@@ -55,18 +51,6 @@ function center(geometry) {
 const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 75000);
 const clean = (s) => s.replace(/\s+/g, ' ').trim();
 
-async function features(tmp, name, filters, onFeature) {
-  const file = join(tmp, `${name}.pbf`);
-  await run('osmium', ['tags-filter', '--no-progress', MAP, ...filters, '-o', file]);
-  const child = spawn('osmium', ['export', '--no-progress', file, '-f', 'geojsonseq'], { stdio: ['ignore', 'pipe', 'ignore'] });
-  const done = new Promise((ok, bad) => child.on('close', (code) => (code ? bad(new Error(`osmium export failed (${code})`)) : ok())));
-  for await (const line of createInterface({ input: child.stdout })) {
-    const json = line.replace('\x1e', '');
-    if (json) onFeature(JSON.parse(json));
-  }
-  await done;
-}
-
 const tmp = await mkdtemp(join(tmpdir(), 'linkpedal-'));
 const addresses = new Map();
 const named = [];
@@ -95,6 +79,30 @@ try {
   await rm(tmp, { recursive: true, force: true });
 }
 
+// Which city each spot is in, taken from the nearest address that names one.
+const CELL = 0.004;
+const cityCells = new Map();
+for (const a of [...addresses.values()].flat()) {
+  if (!a.city) continue;
+  const key = `${Math.floor(a.at[0] / CELL)},${Math.floor(a.at[1] / CELL)}`;
+  if (cityCells.has(key)) cityCells.get(key).push(a);
+  else cityCells.set(key, [a]);
+}
+const tidyCity = (c) => ({ seatac: 'SeaTac' })[c.toLowerCase()] ?? c;
+function cityAt(at) {
+  const [y, x] = at.map((v) => Math.floor(v / CELL));
+  let best = Infinity, city = '';
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      for (const a of cityCells.get(`${y + dy},${x + dx}`) ?? []) {
+        const d = metres(at, a.at);
+        if (d < best) [best, city] = [d, a.city];
+      }
+    }
+  }
+  return tidyCity(city);
+}
+
 const areas = named.filter((p) => p.kind === 'Neighborhood');
 const rows = [];
 const kept = new Map();
@@ -103,17 +111,18 @@ for (const p of named.sort((a, b) => b.rank - a.rank)) {
   if (same.some((q) => metres(p.at, q.at) < 250)) continue; // the same place mapped twice
   kept.set(p.name.toLowerCase(), [...same, p]);
   let near = '';
-  if (p.kind !== 'Neighborhood') {
+  const city = cityAt(p.at);
+  if (p.kind !== 'Neighborhood' && (city === 'Seattle' || !city)) {
     let best = 2000;
     for (const a of areas) {
       const d = metres(p.at, a.at);
       if (d < best) [best, near] = [d, a.name];
     }
   }
-  rows.push([p.name, [p.street, near].filter(Boolean).join(', '), p.kind, p.at[0].toFixed(5), p.at[1].toFixed(5), p.rank, p.alias]);
+  rows.push([p.name, [p.street, near === city ? '' : near, city === p.name ? '' : city].filter(Boolean).join(', '), p.kind, p.at[0].toFixed(5), p.at[1].toFixed(5), p.rank, p.alias]);
 }
 const places = rows.length;
-for (const { name, city, at } of [...addresses.values()].flat()) rows.push([name, city, 'Address', at[0].toFixed(5), at[1].toFixed(5), 1, '']);
+for (const { name, city, at } of [...addresses.values()].flat()) rows.push([name, city ? tidyCity(city) : cityAt(at), 'Address', at[0].toFixed(5), at[1].toFixed(5), 1, '']);
 await mkdir(join(here, 'data'), { recursive: true });
 await writeFile(join(here, 'data/places.tsv'), rows.map((r) => r.join('\t')).join('\n') + '\n');
 console.log(`${places} places and ${rows.length - places} addresses saved`);

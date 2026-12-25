@@ -1,6 +1,7 @@
 // Picks one plan the way the PRD describes: felt minutes, then tie-breaks.
 // Every weight here is a starting value to test with riders, not a proven setting.
 export const BALANCED = { ride: 1.5, wait: 1.5, climbPer100Ft: 3, transfer: 5 };
+export const EBIKE = { ...BALANCED, ride: 1.2, climbPer100Ft: 0.5 }; // the motor takes most of the hill
 const NEAR_TIE = 3; // felt minutes
 const SHORT_HOP = { onBoard: 5, saveMin: 5, saveFt: 100 };
 
@@ -24,7 +25,8 @@ export function worthBoarding(o, ride) {
 
 // transit: options in any order. ride: riding all the way, or null.
 // liveMatters: true when leaving now, where schedule-only times are a real risk.
-export function choose(transit, ride, liveMatters = false) {
+export function choose(transit, ride, liveMatters = false, weights = BALANCED) {
+  const effort = (o) => felt(o, weights);
   const groups = new Map();
   for (const o of [...transit].sort((a, b) => a.elapsedMin - b.elapsedMin)) {
     const key = signature(o);
@@ -37,12 +39,12 @@ export function choose(transit, ride, liveMatters = false) {
   const fair = all.filter((o) => !all.some((p) => p !== o && beats(p, o)));
   if (!fair.length) return { best: null, others: [] };
 
-  const lowest = Math.min(...fair.map((o) => felt(o)));
-  const tied = fair.filter((o) => felt(o) <= lowest + NEAR_TIE);
+  const lowest = Math.min(...fair.map(effort));
+  const tied = fair.filter((o) => effort(o) <= lowest + NEAR_TIE);
   const rideTied = tied.includes(ride);
   let pool = tied.filter((o) => o !== ride);
   if (rideTied && liveMatters) pool = pool.filter((o) => o.live); // tie with an unsure time: riding is the safer bet
-  const best = pool.sort((a, b) => b.rail - a.rail || a.rideMin - b.rideMin || felt(a) - felt(b))[0] ?? ride;
+  const best = pool.sort((a, b) => b.rail - a.rail || a.rideMin - b.rideMin || effort(a) - effort(b))[0] ?? ride;
 
   // Riding all the way is always shown on its own, so the other options are transit.
   const pickFrom = [...fair, ...firsts.filter((o) => !eligible.includes(o))].filter((o) => o !== best && o !== ride);

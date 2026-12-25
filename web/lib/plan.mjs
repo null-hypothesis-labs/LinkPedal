@@ -1,30 +1,35 @@
 // One request in, one recommended plan out.
-import { choose } from './choose.mjs';
+import { choose, BALANCED, EBIKE } from './choose.mjs';
 
 const AREA = { south: 47.4, north: 47.85, west: -122.46, east: -122.1 }; // the map we loaded
 export const inArea = (p) => p.lat >= AREA.south && p.lat <= AREA.north && p.lon >= AREA.west && p.lon <= AREA.east;
 const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 75000);
 
+const WORDS = (list) => list.join(list.length > 2 ? ', ' : ' or ').replace(/, (\w+)$/, ' or $1');
 const WHY_NONE = {
   outsideServicePeriod: 'We don’t have schedules for that date yet.',
-  noStopsInRange: 'No stop is within a 15 minute ride of one end of this trip.',
+  noStopsInRange: 'No stop we know of is within a 30 minute ride of one end of this trip.',
 };
 
 // when: { mode: 'now' | 'depart' | 'arrive', at: epochMs }
-export async function plan({ from, to, when }, otp, feedTimes, now = Date.now()) {
+// bike: 'bike' | 'ebike'. transit: any of 'train', 'bus', 'boat'; empty means riding only.
+export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'] }, { otp, feedTimes, streets }, now = Date.now()) {
   if (!inArea(from) || !inArea(to)) return { problem: 'This planner covers Seattle and nearby cities only. One end of this trip is outside that area.' };
   if (apartM(from, to) < 100) return { problem: 'You’re already there. The start and end are less than 100 yards apart.' };
+
+  [from, to] = [from, to].map(streets.toStreet);
 
   const arriveBy = when.mode === 'arrive';
   const at = when.mode === 'now' ? now : when.at;
   const feeds = await feedTimes(now);
   const usable = (o) => (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
-  const search = async (windowMin) => {
-    const r = await otp.trips({ from, to, at, arriveBy, windowMin }, feeds, now);
+  const search = async (windowMin, rideMin) => {
+    if (!transit.length) return { options: [], errors: [] };
+    const r = await otp.trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit }, feeds, now);
     return { ...r, options: r.options.filter(usable) };
   };
-  const [ride, near] = await Promise.all([otp.ride({ from, to, at }), search(60)]);
-  const found = near.options.length ? near : await search(300); // late at night the next bus can be hours away
+  const [ride, near] = await Promise.all([otp.ride({ from, to, at, bike }), search(60, 15)]);
+  const found = near.options.length || !transit.length ? near : await search(300, 30); // a longer ride to the stop, or a long wait at night
 
   for (const o of found.options) {
     o.elapsedMin = (arriveBy ? at - o.leaveAt : o.arriveAt - at) / 60000;
@@ -36,10 +41,22 @@ export async function plan({ from, to, when }, otp, feedTimes, now = Date.now())
     whole.arriveAt = whole.leaveAt + whole.minutes * 60000;
     whole.elapsedMin = whole.minutes;
   }
-  const { best, others } = choose(found.options, whole, when.mode === 'now');
+  const { best, others } = choose(found.options, whole, when.mode === 'now', bike === 'ebike' ? EBIKE : BALANCED);
   if (!best) return { problem: WHY_NONE[found.errors[0]] ?? 'We couldn’t find a way to make this trip.' };
+  // Grade every block of the rides we show: bike lane, quiet street, busy road, paved or not.
+  for (const o of new Set([best, ...others, whole].filter(Boolean))) {
+    for (const l of o.legs) if (l.kind !== 'transit') l.streets = streets.describe(l.points).runs;
+  }
   return {
     best, others, ride: whole, bestIsRide: best === whole, plannedAt: now,
-    note: found.options.length ? null : WHY_NONE[found.errors[0]] ?? 'No bus or train fits this trip in the next 5 hours.',
+    note: found.options.length || !transit.length ? null : WHY_NONE[found.errors[0]] ?? `No ${WORDS(transit)} fits this trip in the next 5 hours.`,
   };
+}
+
+// The hill a train or bus carries you over: what riding between those two stops would climb.
+export async function skippedHill({ from, to, bike }, { otp, streets }, now = Date.now()) {
+  if (!inArea(from) || !inArea(to)) return { hill: [], miles: 0, climbFt: 0 };
+  const { option } = await otp.ride({ from: streets.toStreet(from), to: streets.toStreet(to), at: now, bike });
+  const ride = option?.legs.find((l) => l.kind === 'bike');
+  return ride ? { hill: ride.hill, miles: ride.miles, climbFt: ride.climbFt } : { hill: [], miles: 0, climbFt: 0 };
 }

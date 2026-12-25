@@ -1,14 +1,18 @@
 // Talks to the routing engine and turns its answers into simple trips.
 import { setTimes } from '../public/trip.js';
+import { decodeLine } from '../public/geo.js';
 
-const BIKE_SPEED = 4.47; // metres a second, 10 mph
-const LONGEST_RIDE = 'PT15M'; // to or from a station
 const MOST_RIDES = 2; // the engine’s “maximumTransfers” counts rides, so 2 means one transfer
-const BIKE = `bikePreferences:{speed:${BIKE_SPEED},optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0.3,safety:0.3}}`;
+const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
+  bike: 'bikePreferences:{speed:4.47,optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0.3,safety:0.3}}',
+  ebike: 'bikePreferences:{speed:6.7,optimisationMethod:triangle,triangleFactors:{time:0.5,slope:0.1,safety:0.4}}',
+};
+// What riders can switch off, and what each covers. Seattle has no subway; Link is light rail.
+const TRANSIT = { train: ['rail', 'tram', 'metro'], bus: ['bus'], boat: ['water'] };
 const LEG = `id mode duration distance realtime expectedStartTime expectedEndTime
   line{id publicCode transportMode} fromEstimatedCall{destinationDisplay{frontText}}
-  fromPlace{name quay{publicCode}} toPlace{name} elevationProfile{elevation}
-  steps{streetName relativeDirection distance bogusName}`;
+  fromPlace{name quay{publicCode}} toPlace{name} pointsOnLink{points} elevationProfile{distance elevation}
+  steps{streetName relativeDirection distance bogusName latitude longitude}`;
 
 const point = (p) => `{coordinates:{latitude:${p.lat},longitude:${p.lon}}}`;
 
@@ -28,19 +32,20 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     return Boolean(leg.realtime && time && now - time <= staleMs);
   };
 
-  async function trips({ from, to, at, arriveBy, windowMin }, feeds, now) {
+  async function trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit }, feeds, now) {
+    const modes = transit.flatMap((k) => TRANSIT[k]).map((m) => `{transportMode:${m}}`).join(',');
     const { trip } = await ask(`{trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
       arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},maximumTransfers:${MOST_RIDES},boardSlackDefault:120,
-      ${BIKE},maxAccessEgressDurationForMode:[{streetMode:bicycle,duration:"${LONGEST_RIDE}"}],
-      modes:{accessMode:bicycle,egressMode:bicycle,transportModes:[{transportMode:rail},{transportMode:tram},{transportMode:metro},{transportMode:bus}]})
+      ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:bicycle,duration:"PT${rideMin}M"}],
+      modes:{accessMode:bicycle,egressMode:bicycle,transportModes:[${modes}]})
       {routingErrors{code} tripPatterns{legs{${LEG}}}}}`);
     const options = trip.tripPatterns.map((p) => toOption(p, (l) => isLive(l, feeds, now)))
       .filter((o) => o.legs.some((l) => l.kind === 'transit'));
     return { options, errors: trip.routingErrors.map((e) => e.code) };
   }
-  async function ride({ from, to, at }) {
+  async function ride({ from, to, at, bike }) {
     const { trip } = await ask(`{trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      ${BIKE},modes:{directMode:bicycle}){routingErrors{code} tripPatterns{legs{${LEG}}}}}`);
+      ${BIKES[bike]},modes:{directMode:bicycle}){routingErrors{code} tripPatterns{legs{${LEG}}}}}`);
     const best = trip.tripPatterns[0];
     return { option: best ? toOption(best, () => false) : null, errors: trip.routingErrors.map((e) => e.code) };
   }
@@ -61,6 +66,7 @@ function serviceName(line) {
   const soundTransit = line.id.startsWith('st:');
   if (line.transportMode === 'bus') return 'Bus';
   if (line.transportMode === 'rail') return 'Sounder';
+  if (line.transportMode === 'water') return 'Water Taxi';
   return soundTransit ? 'Link' : 'Streetcar';
 }
 
@@ -77,17 +83,19 @@ export function climbFeet(profile) {
 export function toOption(pattern, isLive) {
   const legs = pattern.legs.map((l) => {
     const minutes = l.duration / 60;
+    const points = decodeLine(l.pointsOnLink?.points ?? '');
     if (l.line) {
       return {
         kind: 'transit', id: l.id, service: serviceName(l.line), line: l.line.publicCode ?? '',
         toward: l.fromEstimatedCall?.destinationDisplay?.frontText ?? '',
         from: l.fromPlace.name, to: l.toPlace.name, bay: l.fromPlace.quay?.publicCode ?? '',
-        departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime), minutes, live: isLive(l),
+        departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime), minutes, live: isLive(l), points,
       };
     }
     return {
       kind: l.mode === 'bicycle' ? 'bike' : 'walk', from: l.fromPlace.name, to: l.toPlace.name, minutes,
       miles: l.distance / 1609.34, climbFt: climbFeet(l.elevationProfile), steps: toSteps(l.steps),
+      points, hill: hillLine(l.elevationProfile),
     };
   });
   const sum = (kind, f) => legs.filter((l) => l.kind === kind).reduce((n, l) => n + f(l), 0);
@@ -103,12 +111,22 @@ export function toOption(pattern, isLive) {
   return option;
 }
 
+// Height along a ride as [miles, feet], thinned to what a phone screen can show.
+export function hillLine(profile, most = 160) {
+  const all = (profile ?? []).filter((p) => p.elevation !== null).map((p) => [p.distance / 1609.34, p.elevation * 3.281]);
+  const every = Math.max(1, (all.length - 1) / (most - 1));
+  const out = [];
+  for (let i = 0; i < all.length - 1; i += every) out.push(all[Math.floor(i)]);
+  if (all.length) out.push(all.at(-1));
+  return out.map(([d, h]) => [Math.round(d * 1000) / 1000, Math.round(h)]);
+}
+
 function toSteps(steps) {
   const out = [];
   for (const s of steps ?? []) {
     const street = s.bogusName ? '' : s.streetName;
     if (out.length && out.at(-1).street === street) out.at(-1).miles += s.distance / 1609.34;
-    else out.push({ turn: s.relativeDirection, street, miles: s.distance / 1609.34 });
+    else out.push({ turn: s.relativeDirection, street, miles: s.distance / 1609.34, at: [s.latitude, s.longitude] });
   }
   return out;
 }

@@ -6,6 +6,7 @@ const SHORT = {
   parkway: 'pkwy', highway: 'hwy', terrace: 'ter', square: 'sq', north: 'n', south: 's', east: 'e', west: 'w',
   northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw', saint: 'st', mount: 'mt', university: 'univ',
 };
+const SMALL = new Set(['of', 'the', 'and', 'at', 'in', 'on', 'a', 'to', 'near', 'wa', 'washington']);
 const DOWNTOWN = { lat: 47.61, lon: -122.33 };
 
 export function words(text) {
@@ -13,51 +14,103 @@ export function words(text) {
     .split(/[^a-z0-9]+/).filter(Boolean).map((w) => SHORT[w] ?? w);
 }
 
+// True when b is within `max` slips of a: a letter wrong, missing, extra, or two swapped.
+export function near(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let before = [], last = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+    }
+    if (Math.min(...row) > max) return false;
+    [before, last] = [last, row];
+  }
+  return last[b.length] <= max;
+}
+
 export function makeSearch(tsv) {
-  const named = [];
-  const byNumber = new Map();
+  const vocabulary = new Set();
+  const named = [], byNumber = new Map();
+  const note = (list) => { for (const w of list) vocabulary.add(w); return list; };
   for (const line of tsv.split('\n')) {
     if (!line) continue;
     const [name, detail, kind, lat, lon, rank, alias = ''] = line.split('\t');
     const place = { name, detail, kind, lat: +lat, lon: +lon };
     if (kind === 'Address') {
       const [number, ...street] = words(name);
-      const entry = { place, hay: [...street, ...words(detail)] };
+      const entry = { place, name: note(street), rest: note(words(detail)) };
       if (byNumber.has(number)) byNumber.get(number).push(entry);
       else byNumber.set(number, [entry]);
     } else {
-      const nameWords = words(name);
-      const kindWords = words(kind);
-      const aliasWords = words(alias);
-      named.push({ place, rank: +rank, nameWords, kindWords, aliasWords, joined: nameWords.join(' '), hay: [...nameWords, ...kindWords, ...aliasWords, ...words(detail)] });
+      const nameWords = note(words(name));
+      const main = name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !['of', 'the', 'and'].includes(w));
+      const initials = main.length > 1 ? [main.map((w) => w[0]).join('')] : [];
+      named.push({
+        place, rank: +rank, name: nameWords, joined: nameWords.join(' '), squashed: nameWords.join(''), initials,
+        alias: note(words(alias)), kind: note(words(kind)), rest: note(words(detail)),
+      });
     }
   }
-  const matches = (tokens, hay) => tokens.every((t) => hay.some((w) => w.startsWith(t)));
+  const all = [...vocabulary];
+  const areas = named.filter((p) => p.place.kind === 'Neighborhood');
 
-  // near: the other end of the trip, so the closest branch of a chain comes first.
-  return function search(query, near = DOWNTOWN, limit = 6) {
-    const closeness = (p) => Math.max(0, 6 - Math.hypot((p.lat - near.lat) * 111.32, (p.lon - near.lon) * 75) * 0.5);
-    const tokens = words(query);
-    if (!tokens.length) return [];
-    const joined = tokens.join(' ');
+  // How well each known word fits one typed word: 1 the same, 0.9 the start of it, 0.6 a likely typo.
+  function fits(token) {
+    const fit = new Map();
+    const slips = /\d/.test(token) || token.length < 4 ? 0 : token.length < 8 ? 1 : 2;
+    for (const w of all) {
+      if (w === token) fit.set(w, 1);
+      else if (w.startsWith(token)) fit.set(w, 0.9);
+      else if (slips && w[0] === token[0] && near(token, w, slips)) fit.set(w, 0.6);
+    }
+    return fit;
+  }
+  const best = (fit, list) => list.reduce((m, w) => Math.max(m, fit.get(w) ?? 0), 0);
+
+  // from: the other end of the trip, so the closest branch of a chain comes first.
+  return function search(query, from = DOWNTOWN, limit = 6) {
+    const typed = words(query);
+    if (!typed.length) return [];
+    const joined = typed.join(' '), squashed = typed.join('');
+    // "trader joes ballard": look for Trader Joe's near Ballard.
+    const area = areas.filter((a) => joined !== a.joined && ` ${joined} `.includes(` ${a.joined} `)).sort((a, b) => b.joined.length - a.joined.length)[0];
+    const [middle, pull] = area ? [area.place, 14] : [from, 6];
+    const closeness = (p) => Math.max(0, pull - Math.hypot((p.lat - middle.lat) * 111.32, (p.lon - middle.lon) * 75) * (pull / 12));
+    const useful = typed.filter((t) => !SMALL.has(t));
+    const tokens = (useful.length ? useful : typed).map((text) => ({ text, fit: fits(text) }));
     const found = [];
     for (const p of named) {
-      if (!matches(tokens, p.hay)) continue;
-      let score = p.rank;
-      const core = tokens.filter((t) => !p.kindWords.includes(t)).join(' '); // "u district station" is the station named U District
-      if (p.joined === joined || p.joined === core) score += 20;
-      else if (p.joined.startsWith(joined)) score += 10;
-      else if (matches(tokens, p.nameWords)) score += 5;
-      else if (matches(tokens, [...p.nameWords, ...p.aliasWords])) score += 5;
-      found.push([score - p.nameWords.length * 0.2 + closeness(p.place), p.place]);
+      let score = 0, missed = 0, inName = 0;
+      for (const { text, fit } of tokens) {
+        const n = Math.max(best(fit, p.name), best(fit, p.alias), p.initials.includes(text) && text.length > 1 ? 0.95 : 0);
+        const other = n ? 0 : Math.max(best(fit, p.kind), best(fit, p.rest));
+        if (n) { inName++; score += n * 5; } else if (other) score += other * 3;
+        else if (!area?.name.includes(text)) missed++;
+      }
+      if (squashed.length > 4 && p.squashed.startsWith(squashed) && inName < tokens.length) { // "greenlake" is Green Lake
+        [missed, inName] = [0, tokens.length];
+        score = 5 * tokens.length;
+      }
+      if (!inName && !score) continue;
+      if (missed && (tokens.length < 2 || missed > 1 || !inName)) continue; // one stray word is fine
+      if (p.joined === joined || p.squashed === squashed || p.initials.includes(squashed)) score += 14;
+      else if (p.joined.startsWith(joined)) score += 7;
+      else if (inName === tokens.length) score += 3;
+      const core = typed.filter((t) => !p.kind.includes(t)).join(' '); // "u district station" is the station named U District
+      if (core !== joined && p.joined === core) score += 16;
+      found.push([score + p.rank - p.name.length * 0.2 + closeness(p.place), p.place, missed]);
     }
-    if (/^\d/.test(tokens[0]) && tokens.length > 1) {
+    if (/^\d/.test(typed[0]) && tokens.length > 1) {
       const rest = tokens.slice(1);
-      for (const a of byNumber.get(tokens[0]) ?? []) {
-        if (matches(rest, a.hay)) found.push([12 + (rest.every((t) => a.hay.includes(t)) ? 5 : 0) - a.hay.length * 0.1 + closeness(a.place), a.place]);
+      for (const a of byNumber.get(typed[0]) ?? []) {
+        const hits = rest.map(({ fit }) => Math.max(best(fit, a.name), best(fit, a.rest)));
+        if (hits.every(Boolean)) found.push([14 + hits.reduce((n, h) => n + h, 0) * 4 - a.name.length * 0.1 + closeness(a.place), a.place, 0]);
       }
     }
-    return found.sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, place]) => place);
+    const whole = found.filter((f) => !f[2]);
+    return (whole.length ? whole : found).sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, place]) => place);
   };
 }
 

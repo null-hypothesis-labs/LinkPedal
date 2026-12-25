@@ -43,16 +43,28 @@ cd web
 npm run places
 ```
 ```bash
+npm run map
+```
+```bash
 npm start
 ```
 
-`npm run places` builds the place search from the map. Run it once, and again after new map data. Then open http://localhost:3000/. Run the tests with `npm test`.
+`npm run places` builds the place search and `npm run map` builds the street map. Run both once, and again after new map data. Then open http://localhost:3000/. Run the tests with `npm test`.
 
 The page only answers on your own computer by default. "Use my location" needs localhost or HTTPS. Searches and locations are not logged or stored on the server.
 
+## What it does
+- Search by place, address, city or initials. Typos are fine. It uses OpenStreetMap data on your own computer.
+- Your bike or an e-bike, and any mix of Train (Link, Sounder, streetcars), Bus and Boat (King County Water Taxi).
+- A street map drawn from the same data, with no outside map service.
+- Each block of a ride is graded: bike path or protected lane, painted lane, quiet street, busy road, or footpath. Dots mean it isn't paved.
+- A hill chart that shows your climbing, and the hill a train or bus carries you over.
+- "Follow me" shows where you are and your next turn while the page is open.
+
 ## How a plan is chosen
 - Times are weighed by how they feel: riding and waiting count 1.5 times, and each 100 ft of climbing adds 3 minutes. These are starting values, not tested with riders yet.
-- At most one transfer. A hop of under 5 minutes has to save 5 minutes or 100 ft of climbing.
+- An e-bike counts riding 1.2 times and 100 ft of climbing as half a minute.
+- At most one transfer. Stops up to 15 minutes' ride away, or 30 when there is nothing closer. A hop of under 5 minutes on board has to save 5 minutes or 100 ft of climbing.
 - "Leave in" includes 2 minutes to load the bike, and 2 more when there is no live time.
 - "Live" shows only when the agency's data is 90 seconds old or less.
 

@@ -5,7 +5,11 @@ import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromSeattle } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
 import { makeSearch } from '../lib/places.mjs';
-import { climbFeet } from '../lib/otp.mjs';
+import { climbFeet, hillLine } from '../lib/otp.mjs';
+import { grade, comfort } from '../lib/streets.mjs';
+import { whereOnRoute } from '../public/follow.js';
+import { project, unproject, decodeLine } from '../public/geo.js';
+import { EBIKE } from '../lib/choose.mjs';
 
 const MIN = 60000;
 const T = Date.parse('2026-12-28T16:00:00Z'); // 8:00 AM in Seattle
@@ -142,4 +146,60 @@ test('search understands street words, station names and the nearest branch', ()
   assert.equal(search('4311 11th ave ne')[0].name, '4311 11th Avenue Northeast');
   assert.deepEqual(search('  '), []);
   assert.deepEqual(search('zzz'), []);
+});
+
+test('search forgives a typo, a city name, a joined word and initials', () => {
+  const search = makeSearch([
+    'Maple Court\t12 1st Avenue, Seattle\tHomes\t47.66\t-122.30\t4\t', 'Walmart\t1 Main Street, Lynnwood\tDepartment store\t47.82\t-122.29\t4\t',
+    'Walmart\t2 Main Street, Bellevue\tDepartment store\t47.61\t-122.20\t4\t', 'Green Lake\tSeattle\tNeighborhood\t47.68\t-122.33\t7\t',
+    'University of Washington\tSeattle\tUniversity\t47.65\t-122.31\t6\t', 'Uwajimaya\tSeattle\tSupermarket\t47.60\t-122.33\t4\t',
+  ].join('\n'));
+  assert.equal(search('mapel court')[0].name, 'Maple Court');
+  assert.match(search('walmart lynwood')[0].detail, /Lynnwood/);
+  assert.match(search('walmart bellevue')[0].detail, /Bellevue/);
+  assert.equal(search('greenlake')[0].name, 'Green Lake');
+  assert.equal(search('uw')[0].name, 'University of Washington');
+});
+
+test('streets are graded by the space a bike gets, in the direction of travel', () => {
+  const kind = (tags, way = 'forward') => { const g = grade(tags); return comfort(g.type, g[way]); };
+  assert.equal(kind({ highway: 'cycleway' }), 'path');
+  assert.equal(kind({ highway: 'primary', 'cycleway:right': 'track' }), 'path');
+  assert.equal(kind({ highway: 'primary', 'cycleway:right': 'lane' }), 'lane');
+  assert.equal(kind({ highway: 'primary', 'cycleway:right': 'lane' }, 'back'), 'busy');
+  assert.equal(kind({ highway: 'secondary', cycleway: 'shared_lane' }), 'busy');
+  assert.equal(kind({ highway: 'residential' }), 'calm');
+  assert.equal(kind({ highway: 'footway' }), 'walk');
+  assert.equal(grade({ highway: 'path', bicycle: 'yes', surface: 'fine_gravel' }).paved, 0);
+  assert.equal(grade({ highway: 'residential' }).paved, 1);
+});
+
+test('the next turn is the first one still ahead', () => {
+  const north = Array.from({ length: 11 }, (_, i) => [47.6 + i * 0.001, -122.3]);
+  const leg = { kind: 'bike', to: 'B', points: north, steps: [{ turn: 'depart', miles: 0.345 }, { turn: 'left', miles: 0.346 }] };
+  const early = whereOnRoute({ legs: [leg] }, { lat: 47.602, lon: -122.3 });
+  assert.equal(early.step.turn, 'left');
+  assert.ok(Math.abs(early.miles - 0.207) < 0.01, String(early.miles));
+  const late = whereOnRoute({ legs: [leg] }, { lat: 47.607, lon: -122.3 });
+  assert.equal(late.step, undefined);
+  assert.ok(late.miles > 0.19 && late.miles < 0.22);
+  assert.ok(whereOnRoute({ legs: [leg] }, { lat: 47.605, lon: -122.29 }).off > 500);
+});
+
+test('an e-bike makes a hill count for less', () => {
+  const hilly = option({ ride: 20, climb: 400 });
+  assert.equal(felt(hilly), 42);
+  assert.equal(felt(hilly, EBIKE), 26);
+});
+
+test('map positions convert both ways, and the engine’s packed lines unpack', () => {
+  const [lat, lon] = unproject(...project(47.6097, -122.3331));
+  assert.ok(Math.abs(lat - 47.6097) < 1e-7 && Math.abs(lon + 122.3331) < 1e-7);
+  assert.deepEqual(decodeLine('_p~iF~ps|U_ulLnnqC_mqNvxq`@'), [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]);
+});
+
+test('a hill line keeps its ends and stays short enough to draw', () => {
+  const line = hillLine(Array.from({ length: 1000 }, (_, i) => ({ distance: i, elevation: i / 10 })));
+  assert.ok(line.length <= 161);
+  assert.deepEqual([line[0], line.at(-1)], [[0, 0], [0.621, 328]]);
 });

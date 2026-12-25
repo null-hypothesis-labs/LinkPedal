@@ -6,6 +6,7 @@
   "engines": { "node": ">=24.2" },
   "scripts": {
     "places": "node build-places.mjs",
+    "map": "node build-map.mjs",
     "start": "node server.mjs",
     "test": "node --test"
   }
