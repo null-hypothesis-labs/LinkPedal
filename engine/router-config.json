@@ -11,6 +11,14 @@
       "feedId": "kcm",
       "url": "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb",
       "frequency": "1m"
+    },
+    {
+      "type": "vehicle-rental",
+      "sourceType": "gbfs",
+      "network": "lime_seattle",
+      "url": "https://data.lime.bike/api/partners/v2/gbfs/seattle/gbfs.json",
+      "frequency": "1m",
+      "geofencing": { "enabled": true }
     }
   ]
 }

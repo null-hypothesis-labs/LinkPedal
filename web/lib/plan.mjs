@@ -6,14 +6,15 @@ export const inArea = (p) => p.lat >= AREA.south && p.lat <= AREA.north && p.lon
 const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 75000);
 
 const WORDS = (list) => list.join(list.length > 2 ? ', ' : ' or ').replace(/, (\w+)$/, ' or $1');
+const NO_LIME = 'No Lime is close enough to help on this trip.';
 const WHY_NONE = {
   outsideServicePeriod: 'We don’t have schedules for that date yet.',
   noStopsInRange: 'No stop we know of is within a 30 minute ride of one end of this trip.',
 };
 
 // when: { mode: 'now' | 'depart' | 'arrive', at: epochMs }
-// bike: 'bike' | 'ebike'. transit: any of 'train', 'bus', 'boat'; empty means riding only.
-export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'] }, { otp, feedTimes, streets }, now = Date.now()) {
+// bike: 'bike' | 'ebike' | 'lime'. transit: any of 'train', 'bus', 'boat'; empty means riding only. direct: no transfers.
+export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'], direct = false }, { otp, feedTimes, streets }, now = Date.now()) {
   if (!inArea(from) || !inArea(to)) return { problem: 'This planner covers Seattle and nearby cities only. One end of this trip is outside that area.' };
   if (apartM(from, to) < 100) return { problem: 'You’re already there. The start and end are less than 100 yards apart.' };
 
@@ -22,10 +23,10 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   const arriveBy = when.mode === 'arrive';
   const at = when.mode === 'now' ? now : when.at;
   const feeds = await feedTimes(now);
-  const usable = (o) => (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
+  const usable = (o) => (bike !== 'lime' || o.legs.every((l) => l.kind !== 'walk' || l.minutes <= 20)) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
   const search = async (windowMin, rideMin) => {
     if (!transit.length) return { options: [], errors: [] };
-    const r = await otp.trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit }, feeds, now);
+    const r = await otp.trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, direct }, feeds, now);
     return { ...r, options: r.options.filter(usable) };
   };
   const [ride, near] = await Promise.all([otp.ride({ from, to, at, bike }), search(60, 15)]);
@@ -41,15 +42,18 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
     whole.arriveAt = whole.leaveAt + whole.minutes * 60000;
     whole.elapsedMin = whole.minutes;
   }
-  const { best, others } = choose(found.options, whole, when.mode === 'now', bike === 'ebike' ? EBIKE : BALANCED);
+  const { best, others } = choose(found.options, whole, when.mode === 'now', bike === 'bike' ? BALANCED : EBIKE);
+  if (!best && bike === 'lime') return { problem: NO_LIME };
   if (!best) return { problem: WHY_NONE[found.errors[0]] ?? 'We couldn’t find a way to make this trip.' };
   // Grade every block of the rides we show: bike lane, quiet street, busy road, paved or not.
   for (const o of new Set([best, ...others, whole].filter(Boolean))) {
-    for (const l of o.legs) if (l.kind !== 'transit') l.streets = streets.describe(l.points).runs;
+    for (const l of o.legs) if (l.kind === 'bike') l.streets = streets.describe(l.points).runs;
   }
+  const kept = [best, ...others, whole].filter(Boolean);
+  const lime = bike !== 'lime' ? null : !kept.some((o) => o.legs.some((l) => l.lime)) ? NO_LIME : when.mode === 'now' ? null : 'Limes move around. This uses where they are now.';
   return {
     best, others, ride: whole, bestIsRide: best === whole, plannedAt: now,
-    note: !transit.length ? null : found.options.length ? (best === whole && !others.length ? `No ${WORDS(transit)} helps on this trip.` : null) : WHY_NONE[found.errors[0]] ?? `No ${WORDS(transit)} fits this trip in the next 5 hours.`,
+    note: lime ?? (!transit.length ? null : found.options.length ? (best === whole && !others.length ? `No ${WORDS(transit)} helps on this trip.` : null) : WHY_NONE[found.errors[0]] ?? `No ${WORDS(transit)} fits this trip in the next 5 hours.`),
   };
 }
 

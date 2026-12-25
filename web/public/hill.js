@@ -27,7 +27,7 @@ export function heightRange(ways) {
   const low = Math.min(...heights);
   return { low, high: Math.max(...heights, low + 150) };
 }
-// A trip's hills as a tiny line: only the parts you ride, with a gap where a train, bus or boat carries you. As wide as the time each part takes.
+// A trip's hills as a tiny line: only the parts you ride, with a gap where you walk or a train, bus or boat carries you. As wide as the time each part takes.
 export function tinyHill(option, { low, high }, W = 72, H = 24) {
   const y = (h) => (H - 3 - ((h - low) / (high - low)) * (H - 5)).toFixed(1);
   const legs = option.legs.filter((l) => l.kind === 'transit' || l.hill?.length > 1);
@@ -36,7 +36,7 @@ export function tinyHill(option, { low, high }, W = 72, H = 24) {
   let x = 0;
   for (const l of legs) {
     const w = (l.minutes / total) * W;
-    if (l.kind === 'transit') { x += w; continue; }
+    if (l.kind !== 'bike') { x += w; continue; }
     const long = l.hill.at(-1)[0] || 1;
     const line = l.hill.map(([d, h]) => `${(x + (d / long) * w).toFixed(1)} ${y(h)}`).join('L');
     out.push(svg('path', { d: `M${x.toFixed(1)} ${H}L${line}L${(x + w).toFixed(1)} ${H}Z`, class: 'ground' }), svg('path', { d: `M${line}`, class: 'ridden' }));
@@ -68,7 +68,8 @@ export function hillChart(option, skipped, width) {
 
   const out = [];
   parts.forEach((p, i) => {
-    if (p.l.kind !== 'transit') { out.push(...areas(p, '#a5d6b3', '#e4f3e8'), p.data.length > 1 && svg('path', { d: `M${shape(p).join('L')}`, fill: 'none', stroke: RIDE, 'stroke-width': 2.5 })); return; }
+    if (p.l.kind === 'walk') { if (p.data.length > 1) out.push(svg('path', { d: `M${shape(p).join('L')}`, fill: 'none', stroke: '#8b9097', 'stroke-width': 2.5 })); return; }
+    if (p.l.kind === 'bike') { out.push(...areas(p, '#a5d6b3', '#e4f3e8'), p.data.length > 1 && svg('path', { d: `M${shape(p).join('L')}`, fill: 'none', stroke: RIDE, 'stroke-width': 2.5 })); return; }
     out.push(...areas(p, 'url(#hatch-up)', 'url(#hatch)'));
     const a = y(parts[i - 1]?.data.at(-1)?.[1] ?? p.data[0]?.[1] ?? low), b = y(parts[i + 1]?.data[0]?.[1] ?? p.data.at(-1)?.[1] ?? low);
     const track = { x1: p.x, y1: a, x2: p.x + p.w, y2: b };
@@ -77,7 +78,7 @@ export function hillChart(option, skipped, width) {
   });
   // Under the ground line: what each stretch is like to ride.
   for (const p of parts) {
-    if (p.l.kind === 'transit') continue;
+    if (!p.l.streets) continue;
     let at = p.x;
     const miles = p.l.streets.reduce((n, r) => n + r.miles, 0) || 1;
     for (const r of p.l.streets) {

@@ -5,9 +5,9 @@ import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromSeattle } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
 import { makeSearch } from '../lib/places.mjs';
-import { climbFeet, dropFeet, hillLine, toOption, stopNumber } from '../lib/otp.mjs';
+import { climbFeet, dropFeet, hillLine, toOption, stopNumber, motorMinutes, makeOtp } from '../lib/otp.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
-import { whereOnRoute } from '../public/follow.js';
+import { along, nextTurn, begin, advance, guide } from '../public/follow.js';
 import { project, unproject, decodeLine } from '../public/geo.js';
 import { EBIKE } from '../lib/choose.mjs';
 import { stretches, heightRange } from '../public/hill.js';
@@ -193,16 +193,92 @@ test('streets are graded by the space a bike gets, in the direction of travel', 
   assert.equal(grade({ highway: 'residential' }).paved, 1);
 });
 
-test('the next turn is the first one still ahead', () => {
-  const north = Array.from({ length: 11 }, (_, i) => [47.6 + i * 0.001, -122.3]);
-  const leg = { kind: 'bike', to: 'B', points: north, steps: [{ turn: 'depart', miles: 0.345 }, { turn: 'left', miles: 0.346 }] };
-  const early = whereOnRoute({ legs: [leg] }, { lat: 47.602, lon: -122.3 });
+test('the next turn and the way left are measured along the route', () => {
+  const points = Array.from({ length: 11 }, (_, i) => [47.6 + i * 0.001, -122.3]);
+  const leg = { kind: 'bike', to: 'B', points, steps: [{ turn: 'depart', miles: 0.345 }, { turn: 'left', miles: 0.346 }] };
+  const early = nextTurn(leg, along(leg, [47.602, -122.3]));
   assert.equal(early.step.turn, 'left');
   assert.ok(Math.abs(early.miles - 0.207) < 0.01, String(early.miles));
-  const late = whereOnRoute({ legs: [leg] }, { lat: 47.607, lon: -122.3 });
-  assert.equal(late.step, undefined);
-  assert.ok(late.miles > 0.19 && late.miles < 0.22);
-  assert.ok(whereOnRoute({ legs: [leg] }, { lat: 47.605, lon: -122.29 }).off > 500);
+  const late = along(leg, [47.607, -122.3]);
+  assert.equal(nextTurn(leg, late), null);
+  assert.ok(late.left > 300 && late.left < 355);
+  assert.ok(along(leg, [47.605, -122.29]).off > 500);
+});
+
+// Ride north to a stop, take a bus with two stops on the way, then ride to the end.
+const road = (from, to) => Array.from({ length: 21 }, (_, i) => [from + ((to - from) * i) / 20, -122.3]);
+const journey = () => setTimes({ legs: [
+  { ...bike(5), miles: 0.69, from: 'Origin', to: 'A', points: road(47.6, 47.61), steps: [{ turn: 'depart', street: 'Pine', miles: 0.35 }, { turn: 'left', street: 'Oak', miles: 0.34 }] },
+  train(10, 20, { points: road(47.61, 47.64), stops: [{ name: 'M', at: at(13), spot: [47.62, -122.3] }, { name: 'N', at: at(16), spot: [47.63, -122.3] }] }),
+  { ...bike(5), miles: 0.69, from: 'B', to: 'Destination', points: road(47.64, 47.65), steps: [{ turn: 'depart', street: 'Elm', miles: 0.69 }] },
+] });
+
+test('navigation goes from the ride, to the wait, to the stops left, to the end', () => {
+  const o = journey();
+  let state = begin(o, null);
+  const seen = (lat, minute) => { state = advance(o, state, [lat, -122.3], at(minute)); return guide(o, state, [lat, -122.3], at(minute)); };
+  assert.deepEqual([seen(47.601, 4.5).kind, seen(47.601, 4.5).step.street], ['turn', 'Oak']);
+  assert.equal(seen(47.608, 8).kind, 'move');
+  const wait = seen(47.6099, 9);
+  assert.deepEqual([wait.kind, wait.minutes, wait.arriveAt], ['wait', 1, at(25)]);
+  assert.deepEqual([seen(47.615, 11).kind, seen(47.615, 11).stops], ['aboard', 3]);
+  assert.equal(seen(47.632, 17).stops, 1);
+  assert.equal(seen(47.6398, 20).leg.to, 'Destination');
+  assert.equal(seen(47.6499, 25).kind, 'done');
+});
+
+test('in a tunnel with no location, navigation goes by the clock', () => {
+  const o = journey(), stuck = [47.6099, -122.3], heard = at(9);
+  let state = { leg: 1, aboard: false };
+  const later = (minute) => { state = advance(o, state, stuck, at(minute), heard); return guide(o, state, stuck, at(minute), heard); };
+  assert.deepEqual([later(12).kind, later(12).stops, later(14).stops, later(17).stops], ['aboard', 3, 2, 1]);
+  assert.equal(later(21).leg.to, 'Destination');
+});
+
+test('navigation catches up when the location dropped out while boarding', () => {
+  const o = journey(), spot = [47.625, -122.3];
+  assert.deepEqual(advance(o, { leg: 0, aboard: false }, spot, at(14)), { leg: 1, aboard: true });
+  assert.deepEqual(advance(o, { leg: 0, aboard: false }, spot, at(2)), { leg: 0, aboard: false }, 'the bus hasn’t come yet');
+});
+
+test('navigation says when a bus is missed, will be missed, or the rider is off the route', () => {
+  const o = journey();
+  assert.equal(guide(o, { leg: 1, aboard: false }, [47.6099, -122.3], at(14)).kind, 'missed');
+  assert.equal(guide(o, { leg: 0, aboard: false }, [47.601, -122.3], at(8)).late.line, '1 Line');
+  assert.equal(guide(o, { leg: 0, aboard: false }, [47.601, -122.3], at(4)).late, null);
+  assert.equal(guide(o, { leg: 0, aboard: false }, [47.605, -122.29], at(4)).kind, 'lost');
+});
+
+test('a motor makes climbs quicker, but no ride averages over 12 mph or gets slower', () => {
+  assert.equal(motorMinutes(25, 2.7, 480), 15.4);
+  assert.equal(motorMinutes(14, 2, 400), 10);
+  assert.equal(motorMinutes(5, 2, 100), 5);
+});
+
+test('an e-bike is never sent to a train just to skip a hill', () => {
+  const ride = option({ ride: 14, climb: 250 }), rail = option({ ride: 10, onBoard: 5, wait: 3, climb: 80 });
+  assert.equal(worthBoarding(rail, ride), true);
+  assert.equal(worthBoarding(rail, ride, EBIKE), false);
+  const slow = option({ ride: 2, onBoard: 30, wait: 5 });
+  assert.equal(worthBoarding(slow, option({ ride: 20 }), EBIKE), false, 'over one and a half times as long');
+});
+
+test('Lime searches both kinds, keeps rides near a Lime, and can leave out transfers', async () => {
+  const asked = [], leg = (mode, seconds, rentedBike = false) => ({ mode, duration: seconds, distance: 1000, rentedBike, fromPlace: { name: 'X' }, toPlace: { name: 'Y' }, elevationProfile: [], steps: [] });
+  const reply = { routingErrors: [], tripPatterns: [] };
+  const fetcher = async (_, { body }) => {
+    const { query } = JSON.parse(body); asked.push(query);
+    const data = Object.fromEntries([...query.matchAll(/(\w+):trip\(/g)].map(([, k]) => [k, reply]));
+    if (query.includes('directMode')) { data.scooter_rental = { ...reply, tripPatterns: [{ legs: [leg('foot', 240), leg('scooter', 600, true)] }] }; data.bike_rental = { ...reply, tripPatterns: [{ legs: [leg('foot', 6000), leg('bicycle', 60, true)] }] }; }
+    return { json: async () => ({ data }) };
+  };
+  const otp = makeOtp('x', { fetcher }), place = { lat: 47.6, lon: -122.3 };
+  const { option: found } = await otp.ride({ from: place, to: place, at: T, bike: 'lime' });
+  assert.deepEqual(found.legs.map((l) => [l.kind, l.lime]), [['walk', undefined], ['bike', 'scooter']]);
+  asked.length = 0;
+  await otp.trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'lime', transit: ['bus'], direct: true }, {}, T);
+  assert.equal(asked.length, 4);
+  assert.ok(asked.every((q) => q.includes('maximumTransfers:1')) && asked.some((q) => q.includes('egressMode:foot')));
 });
 
 test('an e-bike makes a hill count for less', () => {
@@ -276,8 +352,8 @@ test('changing at the same stop is one step with both times, and crossing the st
 
 test('a trip keeps the stops along the way, and only the stop numbers that are on signs', () => {
   const iso = (m) => new Date(at(m)).toISOString();
-  const o = toOption({ legs: [{ id: 'x', mode: 'bus', duration: 600, line: { id: 'kcm:1', publicCode: '44', transportMode: 'bus' }, fromPlace: { name: 'A', quay: { id: 'kcm:468' } }, toPlace: { name: 'B' }, expectedStartTime: iso(10), expectedEndTime: iso(20), intermediateEstimatedCalls: [{ expectedArrivalTime: iso(15), quay: { name: 'M' } }] }] }, () => false);
-  assert.deepEqual(o.legs[0].stops, [{ name: 'M', at: at(15) }]);
+  const o = toOption({ legs: [{ id: 'x', mode: 'bus', duration: 600, line: { id: 'kcm:1', publicCode: '44', transportMode: 'bus' }, fromPlace: { name: 'A', quay: { id: 'kcm:468' } }, toPlace: { name: 'B' }, expectedStartTime: iso(10), expectedEndTime: iso(20), intermediateEstimatedCalls: [{ expectedArrivalTime: iso(15), quay: { name: 'M', latitude: 47.6, longitude: -122.3 } }] }] }, () => false);
+  assert.deepEqual(o.legs[0].stops, [{ name: 'M', at: at(15), spot: [47.6, -122.3] }]);
   assert.equal(o.legs[0].stopId, '468');
   assert.equal(stopNumber('st:990003'), '');
 });

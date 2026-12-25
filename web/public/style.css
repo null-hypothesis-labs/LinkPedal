@@ -22,9 +22,19 @@ button, select, summary { cursor: pointer; }
 .tools { position: absolute; right: 12px; bottom: 12px; display: flex; background: var(--paper); border-radius: var(--round); overflow: hidden; box-shadow: 0 1px 5px rgb(0 0 0 / .22); }
 .tools button { min-width: 44px; height: 44px; background: none; border: 0; font-weight: 600; font-size: 15px; padding: 0 12px; }
 .tools button[aria-pressed=true] { background: var(--ink); color: #fff; }
-#turn { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; gap: 14px; padding: calc(10px + env(safe-area-inset-top)) 20px 10px; background: var(--ink); color: #fff; font-size: 18px; font-weight: 600; }
-#turn b { font: 700 38px/1 var(--number); white-space: nowrap; padding-top: 6px; }
-#turn svg { flex: none; width: 40px; height: 40px; }
+#turn { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; gap: 16px; padding: calc(14px + env(safe-area-inset-top)) 20px 14px; background: var(--ink); color: #fff; }
+#turn.bad { background: #b80019; }
+#turn b { display: block; font: 700 44px/1 var(--number); padding-top: 6px; }
+#turn span { display: block; font-size: 19px; font-weight: 600; line-height: 1.25; }
+#turn em { display: block; margin-top: 4px; font-size: 15px; font-style: normal; color: #ffd257; }
+#turn svg { flex: none; width: 52px; height: 52px; }
+#turn .vehicle { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+#going { position: absolute; inset: auto 0 0 0; display: flex; align-items: center; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--paper); box-shadow: 0 -1px 6px rgb(0 0 0 / .18); }
+#eta { flex: 1; font-size: 15px; color: var(--quiet); }
+#eta b { display: block; font: 700 32px/1 var(--number); padding-top: 4px; color: var(--ink); }
+#going button { height: 50px; padding: 0 16px; background: var(--box); border: 0; border-radius: var(--round); font-weight: 600; }
+#going #end { background: var(--accent); color: #fff; padding: 0 22px; }
+.going .tools { bottom: calc(88px + env(safe-area-inset-bottom)); }
 
 /* The home page */
 #home h1 { padding: calc(20px + env(safe-area-inset-top)) 20px 0; font: 700 24px/1.2 var(--text); letter-spacing: -.02em; }
@@ -68,13 +78,13 @@ fieldset [type=checkbox] + span svg { stroke: var(--accent); }
 fieldset [type=checkbox]:not(:checked) + span svg { display: none; }
 #later { display: flex; gap: 8px; }
 #later input { flex: 1 1 0; min-width: 0; height: 48px; padding: 0 14px; border: 0; border-radius: var(--round); background: var(--box); font-weight: 600; -webkit-appearance: none; appearance: none; }
-#back, #filters { display: none; }
+#back { display: none; }
 #go { height: 60px; border: 0; border-radius: var(--round); background: var(--ink); color: #fff; font-size: 21px; font-weight: 600; }
 #go:active { background: #333; }
 #go:disabled { cursor: progress; }
 
 /* The same search on the results page: back, the two places, and one row of filters */
-body:not(.home) :is(#home h1, #scene, #go, fieldset:not(.open), #leaving:not(.open) + #later) { display: none; }
+:is(fieldset:not(.open), #leaving:not(.open) + #later), body:not(.home) :is(#home h1, #scene, #go), .home .later-only { display: none; }
 body:not(.home) form { grid-template-columns: 40px minmax(0, 1fr); gap: 8px 4px; padding: calc(10px + env(safe-area-inset-top)) 16px 12px 8px; }
 body:not(.home) form > * { grid-column: 1 / -1; margin-left: 8px; }
 body:not(.home) .ends { grid-column: 2; gap: 4px; margin: 0; }
@@ -84,7 +94,10 @@ body:not(.home) #swap { top: 24px; right: 6px; width: 44px; height: 44px; }
 body:not(.home) #locate { right: 52px; }
 body:not(.home) #back { grid-column: 1; margin: 0; display: grid; place-items: center; height: 44px; padding: 0; background: none; border: 0; }
 #back svg, #trip-head svg { width: 24px; height: 24px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-body:not(.home) #filters { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+#filters { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+.home #filters { gap: 8px; }
+.home #filters button { flex: 1 1 auto; justify-content: center; gap: 6px; height: 48px; background: var(--box); border-color: transparent; border-radius: var(--round); font-size: 16px; }
+.home #filters [aria-expanded=true] { background: var(--paper); border-color: var(--ink); }
 #filters button { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 9px; background: var(--paper); border: 1.5px solid #c4c8ce; border-radius: 22px; font-size: 14px; font-weight: 600; }
 #filters span { white-space: nowrap; }
 #filters [aria-expanded=true] { border-color: var(--ink); box-shadow: inset 0 0 0 .5px var(--ink); }
@@ -152,7 +165,10 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 #bar small { font-size: 13px; }
 #bar svg { flex: none; width: 26px; height: 18px; fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 #bar svg.walk { width: 14px; }
-#see-steps { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; margin: 16px 0 10px; background: var(--accent); color: #fff; border: 0; border-radius: var(--round); font-size: 17px; font-weight: 600; }
+.acts { display: flex; gap: 8px; margin: 16px 0 10px; }
+.start { min-height: 50px; padding: 0 20px; background: var(--ink); color: #fff; border: 0; border-radius: var(--round); font-size: 17px; font-weight: 600; }
+#answer > .start { position: sticky; bottom: 12px; display: block; width: calc(100% - 40px); margin: 8px 20px 0; }
+#see-steps { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; background: var(--accent); color: #fff; border: 0; border-radius: var(--round); font-size: 17px; font-weight: 600; }
 #see-steps::after { content: ""; width: 8px; height: 8px; border: solid #fff; border-width: 2.5px 2.5px 0 0; transform: rotate(45deg); }
 /* Step by step: times on the left, one line down the middle, places and rides on the right. */
 #steps { list-style: none; padding: 6px 20px 8px; }
@@ -185,6 +201,8 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
   }
 @media (max-width: 859px) {
   .home #map { display: none; }
+  .going #map { position: fixed; inset: 0; z-index: 10; height: auto; }
+  .going main { visibility: hidden; }
   body { display: flex; flex-direction: column; }
   main { display: contents; }
   #home { order: 1; } #map { order: 2; } #answer { order: 3; } .credit { order: 4; }

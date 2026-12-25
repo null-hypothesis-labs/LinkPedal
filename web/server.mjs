@@ -32,7 +32,7 @@ function readWhen(w) {
   }
   return { mode: 'now' };
 }
-const readBike = (b) => (b === 'ebike' ? 'ebike' : 'bike');
+const readBike = (b) => (['ebike', 'lime'].includes(b) ? b : 'bike');
 const KINDS = ['train', 'bus', 'boat'];
 const readTransit = (t) => (Array.isArray(t) ? KINDS.filter((k) => t.includes(k)) : KINDS);
 async function readBody(req) {
@@ -49,8 +49,8 @@ export function makeServer({ search, otp, feedTimes, streets }) {
     '/api/search': async ({ text, near }) => ({
       places: search(String(text ?? '').slice(0, 100), near && inArea(readPoint(near)) ? readPoint(near) : undefined),
     }),
-    '/api/plan': ({ from, to, when, bike, transit }) => plan({
-      from: readPoint(from), to: readPoint(to), when: readWhen(when), bike: readBike(bike), transit: readTransit(transit),
+    '/api/plan': ({ from, to, when, bike, transit, direct }) => plan({
+      from: readPoint(from), to: readPoint(to), when: readWhen(when), bike: readBike(bike), transit: readTransit(transit), direct: direct === true,
     }, { otp, feedTimes, streets }),
     '/api/hill': ({ from, to, bike }) => skippedHill({ from: readPoint(from), to: readPoint(to), bike: readBike(bike) }, { otp, streets }),
     '/api/refresh': async ({ ids }) => {

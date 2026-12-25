@@ -1,7 +1,7 @@
 import { retime, brokenTransfer, parts, itinerary } from './trip.js';
 import { project, metresPerUnit } from './geo.js';
 import { el, svg, distance, lineStyle, rideLine, isLane, shortLine, INK } from './dom.js';
-import { whereOnRoute } from './follow.js';
+import { begin, advance, guide } from './follow.js';
 import { createMap } from './map.js';
 import { hillChart, tinyHill, heightRange } from './hill.js';
 import { playScene } from './scene.js';
@@ -123,11 +123,12 @@ $('locate').addEventListener('click', async () => {
 });
 
 const form = $('form');
-const choices = () => ({ bike: form.elements.bike.value, transit: [...form.querySelectorAll('[name=transit]:checked')].map((i) => i.value) });
+const choices = () => ({ bike: form.elements.bike.value, transit: [...form.querySelectorAll('[name=transit]:checked')].map((i) => i.value), direct: form.elements.direct.checked });
 {
   const last = saved.read('choices', null);
   if (last) {
     form.elements.bike.value = last.bike;
+    form.elements.direct.checked = Boolean(last.direct);
     for (const i of form.querySelectorAll('[name=transit]')) i.checked = last.transit.includes(i.value);
   }
 }
@@ -146,12 +147,12 @@ function showWhen() {
 showWhen(); // the browser may bring back an earlier choice
 form.addEventListener('change', (e) => {
   if (e.target.name === 'when') showWhen();
-  if (['bike', 'when'].includes(e.target.name) && form.elements.when.value === 'now') openFilter(null);
-  if (['bike', 'transit'].includes(e.target.name)) { saved.write('choices', choices()); setScene(choices()); }
+  if (e.target.name === 'bike' || (e.target.name === 'when' && e.target.value === 'now')) openFilter(null);
+  if (['bike', 'transit', 'direct'].includes(e.target.name)) { saved.write('choices', choices()); setScene(choices()); }
   if (!e.target.closest('.ends')) { nameFilters(); replan(); }
 });
 
-// On the results page the same choices sit behind three buttons, each showing what's picked.
+// The choices sit behind three buttons, each showing what's picked.
 const FILTERS = [...$('filters').children];
 function openFilter(button) {
   for (const b of FILTERS) {
@@ -162,12 +163,12 @@ function openFilter(button) {
 }
 for (const b of FILTERS) b.addEventListener('click', () => openFilter(b));
 function nameFilters() {
-  const { bike, transit } = choices(), mode = form.elements.when.value;
-  const rides = transit.length === 3 ? 'all transit' : transit.join(', ');
+  const { bike, transit, direct } = choices(), mode = form.elements.when.value;
+  const rides = transit.length === 3 && !direct ? 'all transit' : transit.join(', ') + (direct && transit.length ? ', direct' : '');
   const [, month, date] = $('date').value.split('-').map(Number), [hour, minute] = $('time').value.split(':');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(Date.now()) === $('date').value;
   const when = `${mode === 'arrive' ? 'By ' : ''}${today ? '' : `${month}/${date}, `}${hour % 12 || 12}${minute === '00' && !today ? '' : `:${minute}`} ${hour < 12 ? 'AM' : 'PM'}`;
-  const names = [bike === 'ebike' ? 'E-bike' : 'My bike', rides ? rides[0].toUpperCase() + rides.slice(1) : 'No transit', mode === 'now' ? 'Now' : when];
+  const names = [{ bike: 'My bike', ebike: 'E-bike', lime: 'Lime' }[bike], rides ? rides[0].toUpperCase() + rides.slice(1) : 'No transit', mode === 'now' ? 'Now' : when];
   FILTERS.forEach((b, i) => b.replaceChildren(el('span', {}, names[i]), svg('svg', { viewBox: '0 0 14 14', 'aria-hidden': 'true' }, svg('path', { d: 'M2.5 5 7 9.5 11.5 5' }))));
 }
 nameFilters();
@@ -192,6 +193,7 @@ const shown = () => (trip && trip.open !== null ? trip.ways[trip.open] : null);
 let ticking, refreshing;
 const hills = new Map(); // the hills skipped, by station pair
 
+const waysOf = (result) => [result.best, ...result.others, result.ride].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
 let asking = 0;
 async function findTrip(ask) {
   const turn = ++asking, stay = onResults();
@@ -205,7 +207,7 @@ async function findTrip(ask) {
     if (turn !== asking) return; // a newer search is on its way
     if (result.problem) { noAnswer(); return note(result.problem); }
     remember(ask.from); remember(ask.to);
-    const ways = [result.best, ...result.others, result.ride].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
+    const ways = waysOf(result);
     trip = { ...ask, result, ways, open: null, updatedAt: result.plannedAt };
     $('answer').dataset.open = ''; // a new trip starts with everything folded
     clearInterval(ticking); clearInterval(refreshing);
@@ -226,7 +228,7 @@ async function findTrip(ask) {
 }
 function noAnswer() { // the search stays put, ready to change
   clearInterval(ticking); clearInterval(refreshing);
-  stopFollowing();
+  stopGoing();
   $('answer').hidden = true;
   map.setTrip(null); showEnds();
 }
@@ -338,8 +340,8 @@ async function planAgain(e) {
   let { from } = trip;
   if (from.mine) { try { from = await locate(); } catch { /* use the last known spot */ } }
   chosen.from = from;
-  const { to, when, bike, transit } = trip;
-  await findTrip({ from, to, when, bike, transit });
+  const { to, when, bike, transit, direct } = trip;
+  await findTrip({ from, to, when, bike, transit, direct });
 }
 
 // Rally "tulip" signs: come in at the dot, go out at the arrow.
@@ -374,7 +376,11 @@ function stepList(o) {
         el('div', {}, el('b', {}, placeName(s.name)), s.leaves && el('p', {}, `Change here, leaves ${short(s.leaves)}`)));
     }
     const { leg } = s, time = duration(leg.minutes), row = (icon, ...inside) => el('li', { class: s.kind, style: `--above:${color(s)};--below:${color(s)}` }, el('span', { class: 'signs' }, icon), el('i', {}), el('div', {}, ...inside));
-    if (s.kind !== 'transit') return row(SIGNS[s.kind](), fold(i, `${s.kind === 'bike' ? 'Ride' : 'Walk'} ${time}, ${distance(leg.miles)}`, turns(leg)));
+    if (s.kind !== 'transit') {
+      const next = steps[i + 1]?.leg, far = `${time}, ${distance(leg.miles)}`, second = leg.lime && steps.slice(0, i).some((x) => x.leg?.lime);
+      return row(sign(leg), fold(i, leg.lime ? `Lime ${leg.lime} ${far}` : s.kind === 'bike' ? `Ride ${far}` : `Walk ${far}${next?.lime ? ` to a Lime ${next.lime}` : ''}`, turns(leg)),
+        second && el('p', {}, 'There may not be one here when you arrive.'));
+    }
     const count = leg.stops.length + 1, facts = `${time}, ${count} ${count === 1 ? 'stop' : 'stops'}`;
     return row(VEHICLE(leg.service), el('p', { class: 'line' }, el('b', { class: 'plate', style: paint(leg) }, leg.service === 'Bus' ? leg.line : lineName(leg)), leg.toward && ` ${leg.toward}`),
       leg.stops.length ? fold(i, facts, el('ol', { class: 'passed' }, ...leg.stops.map((x) => el('li', {}, el('span', {}, x.name), el('span', {}, short(x.at)))))) : el('p', { class: 'facts' }, facts),
@@ -388,11 +394,13 @@ const SIGNS = {
   bike: () => svg('svg', { viewBox: '0 0 30 20', role: 'img', 'aria-label': 'Ride' }, svg('path', { d: 'M7 14 11 5h9l3 9M11 5l4 9H7M15 14l5-9-1-3h4M8 3h5' }), svg('circle', { cx: 7, cy: 14, r: 4.8 }), svg('circle', { cx: 23, cy: 14, r: 4.8 })),
   walk: () => svg('svg', { viewBox: '0 0 16 20', role: 'img', 'aria-label': 'Walk', class: 'walk' }, svg('path', { d: 'M8 7v5l-3 6M8 12l4 6M4 11l4-4 4 3' }), svg('circle', { cx: 8.5, cy: 3, r: 1.6 })),
 };
+SIGNS.scooter = () => svg('svg', { viewBox: '0 0 30 20', role: 'img', 'aria-label': 'Ride a scooter' }, svg('path', { d: 'M17 2h4l3 11.5M21.5 5 24 14M8 16h10l5-6' }), svg('circle', { cx: 6, cy: 16, r: 2.6 }), svg('circle', { cx: 25, cy: 16, r: 2.6 }));
+const sign = (leg) => SIGNS[leg.lime === 'scooter' ? 'scooter' : leg.kind]();
 const VEHICLE = (service) => (service === 'Water Taxi'
   ? svg('svg', { viewBox: '0 0 20 20', role: 'img', 'aria-label': 'Boat', class: 'vehicle' }, svg('path', { d: 'M2 12h16l-3 5H5zM6 12V7h7l2 5M9 7V3' }))
   : svg('svg', { viewBox: '0 0 20 20', role: 'img', 'aria-label': service === 'Bus' ? 'Bus' : 'Train', class: 'vehicle' }, svg('path', { d: service === 'Bus' ? 'M3 3h14v12H3zM3 10h14M5 15v3M15 15v3M6 12.6h1M13 12.6h1' : 'M5 2h10v13H5zM5 9h10M7 15l-3 4M13 15l3 4M8 12h.5M11.5 12h.5' })));
 const paint = (leg) => `background:${lineStyle(leg).color};color:${lineStyle(leg).text}`;
-const signs = (x) => el('span', { class: 'signs' }, ...parts(x).map(({ kind, leg }) => (kind === 'transit' ? el('b', { style: paint(leg) }, leg.service === 'Link' ? leg.line : lineName(leg)) : SIGNS[kind]())));
+const signs = (x) => el('span', { class: 'signs' }, ...parts(x).map(({ kind, leg }) => (kind === 'transit' ? el('b', { style: paint(leg) }, leg.service === 'Link' ? leg.line : lineName(leg)) : sign(leg))));
 const slope = (d) => svg('svg', { viewBox: '0 0 20 20', class: 'slope', 'aria-hidden': 'true' }, svg('path', { d }));
 const UP = 'M3 16 16 4M7 4h9v9', DOWN = 'M3 4 16 16M16 7v9H7';
 
@@ -401,7 +409,7 @@ function drawBar(o) {
   const box = $('bar'), list = parts(o);
   if (!box) return;
   box.replaceChildren(...list.map(({ kind, minutes, leg }) => el('span', { class: kind, style: `flex-grow:${minutes.toFixed(2)}` },
-    el('b', { style: kind === 'transit' && paint(leg) }, kind === 'transit' ? el('span', {}, lineName(leg)) : SIGNS[kind]()), el('small', {}, `${Math.max(1, Math.round(minutes))} min`))));
+    el('b', { style: kind === 'transit' && paint(leg) }, kind === 'transit' ? el('span', {}, lineName(leg)) : sign(leg)), el('small', {}, `${Math.max(1, Math.round(minutes))} min`))));
   let taken = -Infinity;
   [...box.children].forEach((part, i) => {
     const block = part.firstChild, inside = block.firstChild, room = block.clientWidth - 6, label = part.lastChild;
@@ -447,11 +455,11 @@ function details(o) {
   return [
     ...alerts(),
     first && el('div', { class: 'lead' }, el('p', { id: 'leave' }), el('span', { id: 'live', hidden: true }, 'Live')),
-    first && el('div', { id: 'bar' }),
+    parts(o).length > 1 && el('div', { id: 'bar' }),
     rise(o),
     el('div', { id: 'hill' }),
     streetKey(o),
-    el('button', { type: 'button', id: 'see-steps', onclick: openSteps }, first ? 'Stops and turns' : 'Turn by turn'),
+    el('div', { class: 'acts' }, el('button', { type: 'button', id: 'see-steps', onclick: openSteps }, first ? 'Stops and turns' : 'Turn by turn'), startButton(o)),
   ].filter(Boolean);
 }
 const alerts = () => [
@@ -465,13 +473,13 @@ function draw() {
   document.body.classList.toggle('steps', Boolean(trip.steps));
   $('trip-name').replaceChildren(...(trip.steps ? [el('b', {}, `${trip.from.name} to ${trip.to.name}`),
     el('span', {}, `${duration(o.minutes)} · `, el('span', { id: `clock-${trip.open}` }), !isRide(o) && el('span', { id: 'live', hidden: true }, 'Live'))] : []));
-  $('answer').replaceChildren(...(trip.steps ? [...alerts(), stepList(o)] : [
+  $('answer').replaceChildren(...(trip.steps ? [...alerts(), stepList(o), startButton(o)].filter(Boolean) : [
     el('h2', { class: 'visually-hidden' }, trip.ways.length === 1 ? 'One way to get there' : `${trip.ways.length} ways to get there`),
     trip.result.note && el('p', { class: 'alert' }, trip.result.note),
     el('ul', { class: 'ways' }, ...trip.ways.map(way)),
     el('button', { type: 'button', class: 'again', onclick: planAgain }, 'Plan again'),
   ].filter(Boolean)));
-  if (trip.steps && isRide(o) && !unfolded.length) $('answer').querySelector('details').open = true; // nothing else to see on a ride
+  if (trip.steps && isRide(o) && !unfolded.length) $('answer').querySelector('.bike details').open = true; // nothing else to see on a ride
   for (const id of unfolded) if ($(id)) $(id).open = true;
   if (focus) $(focus)?.focus({ preventScroll: true });
   if (o && !trip.steps) drawHill();
@@ -480,39 +488,109 @@ function draw() {
 
 addEventListener('resize', () => { if ($('hill') && !$('answer').hidden) drawHill(); });
 
-// ---- Following along ----
-let watching = null, awake = null, centred = true;
+// ---- Live navigation ----
+// From the tap on Start until the end: the next turn, the wait, the stops left, and where to get off.
+let going = null; // { state, spot, spotAt, watch, said, lost }
+let awake = null, centred = true, sound = saved.read('sound', true);
+const startButton = (o) => navigator.geolocation && (leavingNow() || (o.leaveAt > Date.now() - 120000 && o.leaveAt - Date.now() < 3600000))
+  && el('button', { type: 'button', class: 'start', onclick: start }, 'Start');
 $('closer').addEventListener('click', () => map.zoom(1.7));
 $('wider').addEventListener('click', () => map.zoom(1 / 1.7));
-map.whenMoved(() => { centred = false; if (watching !== null) $('follow').textContent = 'Back to me'; });
-$('follow').addEventListener('click', () => {
-  if (watching !== null) {
-    if (centred) { stopFollowing(); map.showAll(); } else { centred = true; $('follow').textContent = 'Stop'; if (lastSpot) onSpot(lastSpot); }
-    return;
-  }
-  if (!navigator.geolocation) return say('This browser can’t share your location.');
-  centred = true;
-  watching = navigator.geolocation.watchPosition(({ coords }) => onSpot({ lat: coords.latitude, lon: coords.longitude }), () => { stopFollowing(); say('We couldn’t get your location.'); setTimeout(() => { $('turn').hidden = true; }, 5000); }, { ...WHERE, maximumAge: 2000 });
-  $('follow').setAttribute('aria-pressed', 'true'); $('follow').textContent = 'Stop';
-  navigator.wakeLock?.request('screen').then((lock) => { awake = lock; }).catch(() => {}); // keeps the screen on while riding
-});
-function stopFollowing() {
-  if (watching !== null) navigator.geolocation.clearWatch(watching);
-  watching = null; lastSpot = null; awake?.release().catch(() => {}); awake = null;
-  $('follow').setAttribute('aria-pressed', 'false'); $('follow').textContent = 'Follow me';
-  $('turn').hidden = true; map.setHere(null);
-}
-function say(text, sign, far) { $('turn').hidden = false; $('turn').replaceChildren(...[sign, far && el('b', {}, far), el('span', {}, text)].filter(Boolean)); }
+map.whenMoved(() => { centred = false; $('recentre').hidden = !going; });
+$('recentre').addEventListener('click', () => { centred = true; $('recentre').hidden = true; if (going?.spot) map.setHere(going.spot, true); });
 
-let lastSpot = null;
-function onSpot(spot) {
-  lastSpot = spot;
-  map.setHere(spot, centred);
-  if (!shown() || $('answer').hidden) { $('turn').hidden = true; return; }
-  const now = whereOnRoute(shown(), spot);
-  if (!now) $('turn').hidden = true;
-  else if (now.off > 80) say('You’re off the route. Plan again from here if you’re lost.');
-  else if (now.leg.kind === 'transit') say(`Stay on until ${now.leg.to}`);
-  else if (now.step) say(cueText(now.step), tulip(now.step.turn, '#fff'), distance(now.miles));
-  else say(`to ${placeName(now.leg.to)}`, null, distance(now.miles));
+function start() {
+  if (going) return;
+  centred = true;
+  going = { state: begin(shown(), null), spot: null, spotAt: 0, said: '', lost: 0, rerouted: 0 };
+  going.watch = navigator.geolocation.watchPosition(({ coords }) => {
+    if (!going) return;
+    const first = !going.spot;
+    going.spot = { lat: coords.latitude, lon: coords.longitude }; going.spotAt = Date.now(); going.blocked = false;
+    if (first) going.state = begin(shown(), flatSpot());
+    map.setHere(going.spot, centred);
+    guideNow();
+  }, (e) => { if (going) { going.blocked = e.code === 1; guideNow(); } }, { ...WHERE, maximumAge: 2000 });
+  going.timer = setInterval(guideNow, 1000);
+  document.body.classList.add('going');
+  $('going').hidden = false;
+  keepAwake(); showSound(); guideNow();
+  $('end').focus({ preventScroll: true });
+}
+const flatSpot = () => going.spot && [going.spot.lat, going.spot.lon];
+function stopGoing() {
+  if (!going) return;
+  navigator.geolocation.clearWatch(going.watch); clearInterval(going.timer);
+  going = null; awake?.release().catch(() => {}); awake = null;
+  globalThis.speechSynthesis?.cancel();
+  document.body.classList.remove('going');
+  $('going').hidden = $('turn').hidden = $('recentre').hidden = true;
+  map.setHere(null); map.showAll();
+}
+$('end').addEventListener('click', stopGoing);
+function keepAwake() { navigator.wakeLock?.request('screen').then((lock) => { if (going) awake = lock; else lock.release(); }).catch(() => {}); }
+document.addEventListener('visibilitychange', () => { if (going && !document.hidden) { keepAwake(); guideNow(); } });
+function showSound() { $('sound').textContent = sound ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', String(sound)); }
+$('sound').addEventListener('click', () => { sound = !sound; saved.write('sound', sound); if (!sound) globalThis.speechSynthesis?.cancel(); showSound(); });
+function speak(stamp, text) { // each thing is said once
+  if (!going || going.said === stamp) return;
+  going.said = stamp;
+  if (!sound || !globalThis.speechSynthesis) return;
+  speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+}
+const spoken = (miles) => (miles < 0.095 ? `${Math.max(50, Math.round(miles * 105.6) * 50)} feet` : `${miles.toFixed(1)} miles`);
+
+// What to show for each moment of the trip: a sign, one big thing, a line under it, and what to say aloud.
+function moment(now, view) {
+  const { leg } = view, i = going.state.leg, stopName = leg && placeName(leg.to);
+  const after = shown().legs[i + 1];
+  if (view.kind === 'done') return { big: 'You’re there', text: trip.to.name, stamp: 'done', say: 'You have arrived.' };
+  if (going.blocked) return { big: 'No location', text: 'Allow location for this page to follow the trip.', bad: true };
+  if (trip.trouble) return { big: 'Plan again', text: trip.trouble, bad: true, stamp: trip.trouble, say: trip.trouble };
+  if (view.kind === 'missed') return { big: 'Missed it?', text: `${lineName(leg)} left at ${short(leg.departAt)}. End, then plan again.`, bad: true, stamp: `missed ${i}`, say: `${lineName(leg)} has left.` };
+  if (view.kind === 'wait') return { sign: VEHICLE(leg.service), big: view.minutes ? `${view.minutes} min` : 'Now', text: `Wait for ${lineName(leg)}${leg.toward ? ` to ${leg.toward}` : ''}`, stamp: `wait ${i}`, say: `Wait for ${lineName(leg)}${leg.toward ? ` to ${leg.toward}` : ''}. It leaves at ${short(leg.departAt)}.` };
+  if (view.kind === 'aboard') {
+    const last = view.stops === 1;
+    return { sign: VEHICLE(leg.service), big: last ? 'Next stop' : `${view.stops} stops`, text: `Get off at ${leg.to}`, stamp: `aboard ${i} ${last}`, say: last ? `Get off at the next stop, ${leg.to}.` : `Stay on for ${view.stops} stops. Get off at ${leg.to}.` };
+  }
+  if (view.kind === 'lost') return { big: distance(view.miles), text: 'Off the route', bad: true, stamp: `lost ${i}`, say: 'You are off the route.' };
+  if (view.kind === 'turn') {
+    const close = view.miles < 0.03 ? 'now' : view.miles < 0.12 ? 'soon' : 'far', cue = cueText(view.step);
+    return { sign: tulip(view.step.turn, '#fff'), big: distance(view.miles), text: cue, stamp: `turn ${i} ${view.index} ${close}`, say: close === 'now' ? cue : `In ${spoken(view.miles)}, ${cue}` };
+  }
+  const goal = after?.lime ? `the Lime ${after.lime}` : after?.kind === 'transit' ? after.from : stopName;
+  return { big: distance(view.miles), text: leg.lime && after ? `Park the Lime near ${after.kind === 'transit' ? after.from : 'here'}` : `to ${goal && !/^(Default vehicle type|Origin)$/.test(goal) ? goal : trip.to.name}`, stamp: `move ${i}`, say: '' };
+}
+function guideNow() {
+  if (!going || !shown()) return;
+  const now = Date.now(), o = shown(), spot = flatSpot();
+  going.state = advance(o, going.state, spot, now, going.spotAt);
+  const view = guide(o, going.state, spot, now, going.spotAt);
+  const m = !spot && !going.blocked && view.kind !== 'done' ? { big: 'Finding you…', text: trip.to.name } : moment(now, view);
+  $('turn').hidden = false;
+  $('turn').classList.toggle('bad', Boolean(m.bad));
+  $('turn').replaceChildren(...[m.sign, el('div', {}, el('b', {}, m.big), el('span', {}, m.text), view.late && !m.bad && el('em', {}, `You may miss the ${short(view.late.departAt)} ${lineName(view.late)}`))].filter(Boolean));
+  $('eta').replaceChildren(el('b', {}, short(view.arriveAt)), `${duration((view.arriveAt - now) / 60000)} left`);
+  if (view.kind === 'done') { $('eta').replaceChildren(el('b', {}, short(now))); $('end').textContent = 'Done'; } else $('end').textContent = 'End';
+  if (m.stamp && m.say) speak(m.stamp, m.say); else if (m.stamp) going.said = m.stamp;
+  // Off the route for a while: find a new way from here. A rider already on a Lime is left to steer back, since a new plan would start with a walk to another one.
+  going.lost = view.kind === 'lost' ? going.lost || now : 0;
+  if (going.lost && now - going.lost > 10000 && now - going.rerouted > 30000 && !view.leg.lime) reroute();
+}
+async function reroute() {
+  going.rerouted = Date.now();
+  const had = shown(), lines = (o) => o.legs.filter((l) => l.kind === 'transit').map((l) => l.line).join('|');
+  const from = { name: 'My location', detail: '', kind: '', ...going.spot, mine: true };
+  const { to, bike, transit, direct } = trip;
+  try {
+    const result = await post('/api/plan', { from: at(from), to: at(to), when: { mode: 'now' }, bike, transit, direct });
+    if (!going || result.problem) return;
+    const ways = waysOf(result), same = ways.findIndex((o) => lines(o) === lines(had));
+    trip = { ...trip, from, when: { mode: 'now' }, result, ways, updatedAt: result.plannedAt };
+    pickers.from.set(from); form.elements.when.value = 'now'; showWhen(); nameFilters();
+    show(Math.max(0, same));
+    going.state = begin(shown(), flatSpot()); going.lost = 0; going.said = '';
+    map.setHere(going.spot, centred);
+    guideNow();
+  } catch { /* keep the old route and try again later */ }
 }

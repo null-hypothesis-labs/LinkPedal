@@ -122,6 +122,7 @@ export function createMap(box) {
     for (const l of trip.legs) {
       if (l.kind === 'transit' || !l.line.length) continue;
       g.lineCap = 'round'; route(l.line, 0, l.line.length - 1); g.strokeStyle = '#fff'; g.lineWidth = 12; g.stroke();
+      if (l.kind === 'walk') { g.setLineDash([0.1, 9]); g.strokeStyle = INK; g.lineWidth = 5; g.stroke(); g.setLineDash([]); continue; }
       for (const r of l.streets ?? [{ kind: 'calm', paved: true, from: 0, to: l.line.length - 1 }]) {
         const stroke = (color, width) => { g.strokeStyle = color; g.lineWidth = width; g.stroke(); };
         route(l.line, r.from, r.to);
@@ -258,7 +259,8 @@ export function createMap(box) {
       choices = ways.flatMap((o) => o.legs).filter((l) => l.points.length > 1).map((l) => l.points.map((p) => project(...p)));
       trip = option && {
         legs: option.legs.map((l) => ({ kind: l.kind, streets: l.streets, ...lineStyle(l), sign: l.kind === 'transit' ? shortLine(l) : '', line: l.points.map((p) => project(...p)) })),
-        stops: option.legs.filter((l) => l.kind === 'transit' && l.points.length).flatMap((l) => [{ name: l.from, at: project(...l.points[0]) }, { name: l.to, at: project(...l.points.at(-1)) }]),
+        stops: option.legs.filter((l) => (l.kind === 'transit' || l.lime) && l.points.length).flatMap((l) => (l.lime ? [{ name: `Lime ${l.lime}`, at: project(...l.points[0]) }]
+          : [{ name: l.from, at: project(...l.points[0]) }, { name: l.to, at: project(...l.points.at(-1)) }])),
       };
       const seen = trip ? trip.legs.flatMap((l) => l.line) : choices.flat();
       if (seen.length) frame(framed = [...seen, ...ends.filter(Boolean)]);

@@ -6,14 +6,21 @@ const MOST_RIDES = 2; // the engine’s “maximumTransfers” counts rides, so 
 const SINGLE_REACH = 30; // minutes of riding to or from the stop when there is no transfer
 const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
   bike: 'bikePreferences:{speed:4.47,optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0.3,safety:0.3}}',
-  ebike: 'bikePreferences:{speed:6.7,optimisationMethod:triangle,triangleFactors:{time:0.5,slope:0.1,safety:0.4}}',
+  ebike: 'bikePreferences:{speed:6.7,optimisationMethod:triangle,triangleFactors:{time:0.4,slope:0,safety:0.6}}',
 };
+BIKES.lime = `${BIKES.ebike},${BIKES.ebike.replace('bikePreferences', 'scooterPreferences')}`;
+// A Lime is picked up on the street and left before boarding. The engine keeps to Lime's no-riding and no-parking areas.
+const LIMES = ['scooter_rental', 'bike_rental'];
+// The engine slows an e-bike on hills almost like a bike with no motor: measured on 48 rides, about 3 minutes for each 100 ft.
+// A 450 watt rider and motor would lose about half a minute, so 2 come off. No ride averages over 12 mph.
+const MOTOR = { minPer100Ft: 2, mph: 12 };
+export const motorMinutes = (minutes, miles, climbFt) => Math.min(minutes, Math.max(minutes - (MOTOR.minPer100Ft * climbFt) / 100, (miles / MOTOR.mph) * 60));
 // What riders can switch off, and what each covers. Seattle has no subway; Link is light rail.
 const TRANSIT = { train: ['rail', 'tram', 'metro'], bus: ['bus'], boat: ['water'] };
-const STOPS = 'intermediateEstimatedCalls{expectedArrivalTime quay{name}}';
+const STOPS = 'intermediateEstimatedCalls{expectedArrivalTime quay{name latitude longitude}}';
 const LEG = `id mode duration distance realtime expectedStartTime expectedEndTime
   line{id publicCode transportMode} fromEstimatedCall{destinationDisplay{frontText}}
-  fromPlace{name quay{id}} toPlace{name} ${STOPS} pointsOnLink{points} elevationProfile{distance elevation}
+  rentedBike fromPlace{name quay{id}} toPlace{name} ${STOPS} pointsOnLink{points} elevationProfile{distance elevation}
   steps{streetName relativeDirection distance bogusName latitude longitude}`;
 
 const point = (p) => `{coordinates:{latitude:${p.lat},longitude:${p.lon}}}`;
@@ -34,24 +41,30 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     return Boolean(leg.realtime && time && now - time <= staleMs);
   };
 
-  async function trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit }, feeds, now) {
+  async function trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, direct = false }, feeds, now) {
     const modes = transit.flatMap((k) => TRANSIT[k]).map((m) => `{transportMode:${m}}`).join(',');
-    const search = (name, rides, reach) => `${name}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
+    const most = direct ? 1 : MOST_RIDES;
+    const search = (name, rides, reach, start = 'bicycle', end = start) => `${name}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
       arriveBy:${arriveBy},numTripPatterns:20,searchWindow:${windowMin},maximumTransfers:${rides},boardSlackDefault:120,
-      ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:bicycle,duration:"PT${reach}M"}],
-      modes:{accessMode:bicycle,egressMode:bicycle,transportModes:[${modes}]})
+      ${BIKES[bike]},maxAccessEgressDurationForMode:[{streetMode:${start},duration:"PT${reach}M"}],
+      modes:{accessMode:${start},egressMode:${end},transportModes:[${modes}]})
       {routingErrors{code} tripPatterns{legs{${LEG}}}}`;
     // The engine adds a second bus sooner than a longer ride, so also ask for one-ride trips with more riding at each end.
-    const { trip, single } = await ask(`{${search('trip', MOST_RIDES, rideMin)} ${search('single', 1, SINGLE_REACH)}}`);
-    const options = [...trip.tripPatterns, ...single.tripPatterns].map((p) => toOption(p, (l) => isLive(l, feeds, now)))
+    // With a Lime, the far end is either a walk or another Lime.
+    const searches = bike === 'lime' ? LIMES.flatMap((k) => [search(k, most, rideMin, k), search(`${k}_walk`, most, rideMin, k, 'foot')])
+      : [search('trip', most, rideMin), search('single', 1, SINGLE_REACH)];
+    const found = Object.assign({}, ...await Promise.all(searches.map((s) => ask(`{${s}}`))));
+    const options = Object.values(found).flatMap((t) => t.tripPatterns).map((p) => toOption(p, (l) => isLive(l, feeds, now), bike))
       .filter((o) => o.legs.some((l) => l.kind === 'transit'));
-    return { options, errors: trip.routingErrors.map((e) => e.code) };
+    return { options, errors: Object.values(found)[0].routingErrors.map((e) => e.code) };
   }
   async function ride({ from, to, at, bike }) {
-    const { trip } = await ask(`{trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      ${BIKES[bike]},modes:{directMode:bicycle}){routingErrors{code} tripPatterns{legs{${LEG}}}}}`);
-    const best = trip.tripPatterns[0];
-    return { option: best ? toOption(best, () => false) : null, errors: trip.routingErrors.map((e) => e.code) };
+    const search = (mode) => `${mode}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
+      ${BIKES[bike]},modes:{directMode:${mode}}){routingErrors{code} tripPatterns{legs{${LEG}}}}`;
+    const found = Object.values(await ask(`{${(bike === 'lime' ? LIMES : ['bicycle']).map(search).join(' ')}}`));
+    const ways = found.flatMap((t) => t.tripPatterns.slice(0, 1)).map((p) => toOption(p, () => false, bike))
+      .filter((o) => bike !== 'lime' || (o.legs.some((l) => l.lime) && onFoot(o) <= LIME_WALK)).sort((a, b) => a.minutes - b.minutes);
+    return { option: ways[0] ?? null, errors: found[0].routingErrors.map((e) => e.code) };
   }
   async function refresh(ids, feeds, now) {
     const data = await ask(`{${ids.map((id, i) => `l${i}:leg(id:${JSON.stringify(id)}){realtime expectedStartTime expectedEndTime line{id} fromEstimatedCall{cancellation} ${STOPS}}`).join(' ')}}`);
@@ -67,7 +80,9 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
 }
 
 // The stops passed between getting on and getting off.
-const toStops = (l) => (l.intermediateEstimatedCalls ?? []).map((c) => ({ name: c.quay.name, at: Date.parse(c.expectedArrivalTime) }));
+const toStops = (l) => (l.intermediateEstimatedCalls ?? []).map((c) => ({ name: c.quay.name, at: Date.parse(c.expectedArrivalTime), spot: [c.quay.latitude, c.quay.longitude] }));
+const LIME_WALK = 20; // most minutes on foot, to the Lime and from where it can be parked
+const onFoot = (o) => o.legs.reduce((n, l) => n + (l.kind === 'walk' ? l.minutes : 0), 0);
 // King County Metro prints this number on its bus stop signs. Other agencies' ids mean nothing to a rider.
 export const stopNumber = (id) => /^kcm:(\d+)$/.exec(id ?? '')?.[1] ?? '';
 
@@ -91,7 +106,7 @@ export function climbFeet(profile) {
 
 export const dropFeet = (profile) => climbFeet([...(profile ?? [])].reverse());
 
-export function toOption(pattern, isLive) {
+export function toOption(pattern, isLive, bike = 'bike') {
   const legs = pattern.legs.map((l) => {
     const minutes = l.duration / 60;
     const points = decodeLine(l.pointsOnLink?.points ?? '');
@@ -103,9 +118,10 @@ export function toOption(pattern, isLive) {
         departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime), minutes, live: isLive(l), points,
       };
     }
+    const riding = l.mode === 'bicycle' || l.mode === 'scooter', miles = l.distance / 1609.34, climbFt = climbFeet(l.elevationProfile);
     return {
-      kind: l.mode === 'bicycle' ? 'bike' : 'walk', from: l.fromPlace.name, to: l.toPlace.name, minutes,
-      miles: l.distance / 1609.34, climbFt: climbFeet(l.elevationProfile), dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
+      kind: riding ? 'bike' : 'walk', lime: l.rentedBike ? (l.mode === 'scooter' ? 'scooter' : 'bike') : undefined, from: l.fromPlace.name, to: l.toPlace.name,
+      minutes: riding && bike !== 'bike' ? motorMinutes(minutes, miles, climbFt) : minutes, miles, climbFt, dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
       points, hill: hillLine(l.elevationProfile),
     };
   });

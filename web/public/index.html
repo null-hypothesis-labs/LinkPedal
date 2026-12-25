@@ -15,7 +15,12 @@
   <div class="tools">
     <button type="button" id="closer" aria-label="Zoom in">+</button>
     <button type="button" id="wider" aria-label="Zoom out">&minus;</button>
-    <button type="button" id="follow" aria-pressed="false">Follow me</button>
+    <button type="button" id="recentre" hidden>Back to me</button>
+  </div>
+  <div id="going" hidden>
+    <p id="eta"></p>
+    <button type="button" id="sound" aria-pressed="true">Sound on</button>
+    <button type="button" id="end">End</button>
   </div>
 </div>
 <main>
@@ -62,11 +67,13 @@
       <fieldset id="riding"><legend class="visually-hidden">Riding</legend>
         <label><input type="radio" name="bike" value="bike" checked><span>My bike</span></label>
         <label><input type="radio" name="bike" value="ebike"><span>E-bike</span></label>
+        <label><input type="radio" name="bike" value="lime"><span>Lime</span></label>
       </fieldset>
       <fieldset id="taking"><legend class="visually-hidden">Taking</legend>
         <label title="Link light rail, Sounder and streetcars"><input type="checkbox" name="transit" value="train" checked><span>Train<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
         <label><input type="checkbox" name="transit" value="bus" checked><span>Bus<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
         <label title="King County Water Taxi"><input type="checkbox" name="transit" value="boat" checked><span>Boat<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
+        <label class="later-only"><input type="checkbox" name="direct"><span>No transfers<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5 5.6 11 12 3"/></svg></span></label>
       </fieldset>
       <fieldset id="leaving"><legend class="visually-hidden">When</legend>
         <label><input type="radio" name="when" value="now" checked><span>Now</span></label>
@@ -78,7 +85,7 @@
     </form>
   </section>
   <section id="answer" tabindex="-1" aria-label="Ways to get there" hidden></section>
-  <p class="credit">Map data © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap contributors</a>. Recent places stay on this device.</p>
+  <p class="credit">Map data © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap contributors</a>. Lime locations from Lime. Recent places stay on this device.</p>
 </main>
 </body>
 </html>
