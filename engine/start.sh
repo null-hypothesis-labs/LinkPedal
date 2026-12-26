@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 JAVA="${JAVA:-/opt/homebrew/opt/openjdk@25/bin/java}"
-# Our own versions of two of the engine's classes, which make bike searches 4 to 5 times faster. See engine/faster. A server gets them ready made.
+# Our own versions of three of the engine's classes. Two make bike searches 4 to 5 times faster, one remembers the stops in reach for a few seconds. See engine/faster. A server gets them ready made.
 faster/build.sh "$JAVA"
 OTP=(-cp faster/classes:otp-shaded-2.10.0.jar org.opentripplanner.standalone.OTPMain --load --bindAddress 127.0.0.1)
 if [ "${CITY:-seattle}" != seattle ]; then

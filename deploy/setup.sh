@@ -6,6 +6,15 @@ export DEBIAN_FRONTEND=noninteractive
 case "$(uname -m)" in aarch64) cpu=arm64 ;; x86_64) cpu=x64 ;; *) echo "Unknown processor: $(uname -m)"; exit 1 ;; esac
 
 bash /opt/glyde/deploy/lock.sh
+
+# 2 GB of the disk as spare memory. Without it, a tight moment on a 4 GB server got the trip engine killed. It is used only when memory runs out.
+if [ -z "$(swapon --show --noheadings)" ]; then
+  [ -e /swapfile ] || { fallocate -l 2G /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null; }
+  swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+echo 'vm.swappiness=10' > /etc/sysctl.d/60-glyde.conf; sysctl -q vm.swappiness=10
+
 apt-get update -q
 apt-get install -yq openjdk-25-jre-headless curl xz-utils
 if [ -n "$domain" ]; then # Caddy is what answers the outside

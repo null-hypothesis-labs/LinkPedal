@@ -52,13 +52,13 @@ test('A trip asked for twice is worked out once, and stops when everyone has lef
   const gate = makeGate({ atOnce: 1 }), one = new AbortController(), two = new AbortController();
   let worked = 0, asked = 0;
   const work = async () => { worked++; for (let i = 0; i < 5; i++) await gate.ask(`step ${i}`, async () => { asked++; await rest(5); }); return 'plan'; };
-  const both = [gate.trip('same', work, one.signal), gate.trip('same', work, two.signal)];
+  const both = [gate.trip('same', work, { signal: one.signal }), gate.trip('same', work, { signal: two.signal })];
   one.abort();
   assert.deepEqual(await Promise.all(both), ['plan', 'plan'], 'one left, the other still gets it');
   assert.equal(worked, 1);
   asked = 0;
   const gone = new AbortController(), alone = makeGate({ atOnce: 1 });
-  const left = alone.trip('x', async () => { for (let i = 0; i < 5; i++) await alone.ask(`step ${i}`, async () => { asked++; await rest(5); }); }, gone.signal);
+  const left = alone.trip('x', async () => { for (let i = 0; i < 5; i++) await alone.ask(`step ${i}`, async () => { asked++; await rest(5); }); }, { signal: gone.signal });
   await rest(7);
   gone.abort();
   await assert.rejects(left, { name: 'GaveUp' });
@@ -97,4 +97,46 @@ test('The server says when it’s too busy, sends files once, and shows its numb
   assert.equal((await post('/api/plan', 'not json')).status, 400);
   const many = await Promise.all(Array.from({ length: 80 }, () => post('/api/plan', {}))), slow = many.filter((r) => r.status === 429);
   assert.ok(slow.length >= 15 && slow.every((r) => Number(r.headers.get('retry-after')) >= 1));
+});
+
+test('What is looked for later waits for everyone’s main answer', async () => {
+  const gate = makeGate({ atOnce: 1 }), order = [];
+  const trip = (name) => gate.trip(name, async (first) => {
+    const more = gate.later(() => gate.ask(`${name} more`, async () => { await rest(1); order.push(`${name} more`); }));
+    await gate.ask(`${name} main`, async () => { await rest(1); order.push(`${name} main`); });
+    first(name);
+    await more;
+    return `${name} all`;
+  }, { first: (x) => order.push(`${x} shown`) });
+  await gate.trip('warm', () => rest()); // so nothing starts alone
+  const hold = gate.ask('hold', () => rest(5));
+  assert.deepEqual(await Promise.all([trip('a'), trip('b')]), ['a all', 'b all']);
+  await hold;
+  assert.deepEqual(order.filter((x) => !x.endsWith('shown')), ['a main', 'b main', 'a more', 'b more']);
+});
+
+test('Only a few trips are open at once. The rest wait in line, and their time starts when their turn comes', async () => {
+  const gate = makeGate({ atOnce: 1, open: 2, tripMs: 60 });
+  let inside = 0, most = 0;
+  const trip = (name, signal) => gate.trip(name, async (first) => { most = Math.max(most, ++inside); await rest(30); inside--; first(name); return name; }, { signal });
+  const gone = new AbortController(), all = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name) => trip(name, name === 'd' ? gone.signal : undefined));
+  assert.deepEqual([gate.ahead('a'), gate.ahead('c'), gate.ahead('g'), gate.counts().inLine], [0, 0, 4, 5]);
+  gone.abort();
+  assert.equal(gate.ahead('g'), 3, 'one in line left');
+  const done = await Promise.allSettled(all);
+  assert.deepEqual(done.map((d) => d.value), ['a', 'b', 'c', undefined, 'e', 'f', 'g']);
+  assert.equal(done[3].reason.name, 'GaveUp');
+  assert.equal(most, 2);
+  assert.deepEqual([gate.counts().inLine, gate.counts().going], [0, 0]);
+});
+
+test('A page that asks for parts hears of a failure too, with nothing private in it', async (t) => {
+  const server = makeServer({ gate: makeGate(), search: () => [], otp: {}, streets: { toStreet: () => { throw new Error('broken'); } }, feedTimes: async () => ({}) });
+  await new Promise((up) => { server.listen(0, '127.0.0.1', up); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  t.mock.method(console, 'error', () => {});
+  const middle = { lat: (CITY.box.south + CITY.box.north) / 2, lon: (CITY.box.west + CITY.box.east) / 2 };
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/plan`, { method: 'POST', headers: { Accept: 'application/x-ndjson' }, body: JSON.stringify({ from: middle, to: { ...middle, lat: middle.lat + 0.02 }, when: { mode: 'now' } }) });
+  assert.equal(res.status, 503);
+  assert.match((await res.json()).problem, /couldn’t plan/);
 });

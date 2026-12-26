@@ -177,6 +177,11 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 [open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
 .ways { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 20px; }
 .ways > li { background: var(--box); border-radius: var(--round); }
+/* A way that is still being looked for */
+.ways .more { display: grid; gap: 9px; padding: 18px 14px 16px; animation: looking 1.4s ease-in-out infinite alternate; }
+.ways .more i { width: 88px; height: 21px; border-radius: 6px; background: var(--rule); }
+.ways .more i + i { width: 60%; height: 11px; }
+@keyframes looking { from { opacity: 1; } to { opacity: .45; } }
 .ways .open { background: var(--paper); box-shadow: inset 0 0 0 2px var(--ink); }
 .ways > li > button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; align-items: center; width: 100%; padding: 14px; text-align: left; background: none; border: 0; border-radius: var(--round); font-size: 15px; color: var(--quiet); }
 .ways strong { font: 700 27px/1 var(--number); padding-top: 4px; white-space: nowrap; color: var(--ink); }

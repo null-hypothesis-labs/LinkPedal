@@ -15,16 +15,35 @@ const short = (ms) => time(ms).replace(/ [AP]M/, '');
 const REFRESH_MS = 30000;
 
 // Tries again by itself when the connection drops or the server is busy: after about 1 second, then 2, then 4, and not all phones at the same moment.
-async function post(path, body, { tries = 1, ms = 20000 } = {}) {
+// first: gets the main answer when it comes ahead of the rest. waiting: hears how many trips are ahead. Each comes on a line of its own.
+async function inParts(res, first, waiting) {
+  const lines = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let text = '', main = null;
+  try {
+    for (let part; !(part = await lines.read()).done;) {
+      text += part.value;
+      for (let end; (end = text.indexOf('\n')) >= 0; text = text.slice(end + 1)) {
+        const data = JSON.parse(text.slice(0, end));
+        if (data.ahead !== undefined) waiting(data.ahead);
+        else if (data.more) first(main = data);
+        else if (Object.keys(data).length) return data;
+      }
+    }
+  } catch (error) { if (!main) throw error; }
+  return main && { ...main, more: false }; // cut off: the main answer stands
+}
+async function post(path, body, { tries = 1, ms = 20000, first, waiting } = {}) {
   for (let turn = 1; ; turn++) {
-    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) }).catch(() => null);
-    const data = await res?.json().catch(() => null);
-    if (res?.ok && data) return data;
-    if (turn >= tries || (res && res.status < 500 && res.status !== 429)) throw new Error(data?.problem ?? (res ? 'Something went wrong. Try again.' : 'We can’t reach GLYDE Link. Check your connection.'));
-    await new Promise((go) => { setTimeout(go, Math.max((Number(res?.headers.get('Retry-After')) || 0) * 1000, 1000 * 2 ** (turn - 1)) * (1 + Math.random() / 2)); });
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(first && { Accept: 'application/x-ndjson' }) }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) }).catch(() => null);
+    const data = await (first && res?.ok ? inParts(res, first, waiting) : res?.json())?.catch(() => null);
+    if (res?.ok && data && !data.failed) return data;
+    const code = data?.failed ?? (res?.ok ? 0 : res?.status);
+    if (turn >= (res ? tries : Math.min(tries, 4)) || (code && code < 500 && code !== 429)) // no answer at all is most likely the phone's own connection
+      throw new Error(data?.problem ?? (res ? 'Something went wrong. Try again.' : 'We can’t reach GLYDE Link. Check your connection.'));
+    await new Promise((go) => { setTimeout(go, Math.max((Number(res?.headers.get('Retry-After')) || 0) * 1000, Math.min(8000, 1000 * 2 ** (turn - 1))) * (1 + Math.random() / 2)); });
   }
 }
-const PLANNING = { tries: 4, ms: 100000 }; // on a busy day a trip waits its turn
+const PLANNING = { tries: 7, ms: 420000 }; // on a busy day a trip waits its turn, and the engine takes 20 seconds to start again
 function duration(minutes) {
   const m = Math.max(1, Math.round(minutes));
   if (m < 60) return `${m} min`;
@@ -316,29 +335,44 @@ async function findTrip(ask) {
   $('go').textContent = 'Planning…';
   note('');
   try {
-    const result = await post('/api/plan', { ...ask, from: at(ask.from), to: at(ask.to) }, PLANNING);
+    let early = null;
+    const arrive = (result) => {
+      if (result.problem) { noAnswer(); return note(result.problem); }
+      remember(ask.from); remember(ask.to);
+      const ways = waysOf(result);
+      trip = { ...ask, result, ways, open: null, updatedAt: result.plannedAt };
+      $('answer').dataset.open = ''; // a new trip starts with everything folded
+      clearInterval(ticking); clearInterval(refreshing);
+      $('answer').hidden = false;
+      document.body.classList.remove('home');
+      showLimes();
+      map.setEnds(ask.from, ask.to);
+      show(ways.length === 1 && !result.more ? 0 : null); // with a choice to make, nothing is opened for you
+      if (!stay) { scrollTo(0, 0); $('answer').focus({ preventScroll: true }); }
+      ticking = setInterval(tick, 1000);
+      refreshing = setInterval(refresh, REFRESH_MS);
+    };
+    const result = await post('/api/plan', { ...ask, from: at(ask.from), to: at(ask.to) }, { ...PLANNING, first: (main) => { if (turn === asking) { early = main; arrive(main); ready(); } }, waiting: (ahead) => { if (turn === asking && !early) $('go').textContent = ahead ? `${ahead} ahead of you…` : 'Planning…'; } });
     if (turn !== asking) return; // a newer search is on its way
-    if (result.problem) { noAnswer(); return note(result.problem); }
-    remember(ask.from); remember(ask.to);
-    const ways = waysOf(result);
-    trip = { ...ask, result, ways, open: null, updatedAt: result.plannedAt };
-    $('answer').dataset.open = ''; // a new trip starts with everything folded
-    clearInterval(ticking); clearInterval(refreshing);
-    $('answer').hidden = false;
-    document.body.classList.remove('home');
-    showLimes();
-    map.setEnds(ask.from, ask.to);
-    show(ways.length === 1 ? 0 : null); // with a choice to make, nothing is opened for you
-    if (!stay) { scrollTo(0, 0); $('answer').focus({ preventScroll: true }); }
-    ticking = setInterval(tick, 1000);
-    refreshing = setInterval(refresh, REFRESH_MS);
+    if (!early) arrive(result); else if (trip?.result === early) addWays(result);
   } catch (error) { if (turn === asking) { noAnswer(); note(error.message); } } finally {
-    if (turn === asking) {
-      $('answer').classList.remove('busy');
-      $('go').disabled = false;
-      $('go').textContent = 'Plan the ride';
-    }
+    if (turn === asking) ready();
   }
+}
+function ready() {
+  $('answer').classList.remove('busy');
+  $('go').disabled = false;
+  $('go').textContent = 'Plan the ride';
+}
+// The flatter ways and trails, a moment after the main answer. What the rider has open stays open, and a route being followed isn't touched.
+function addWays(result) {
+  const had = shown(), ways = result.problem ? [] : waysOf(result), same = had && ways.findIndex((o) => key(o) === key(had));
+  trip.result.more = false;
+  if (going || !ways.length || same === -1) { if (!going) draw(); return; }
+  const { steps } = trip;
+  trip = { ...trip, result, ways, updatedAt: result.plannedAt };
+  show(had ? same : ways.length === 1 ? 0 : null);
+  if (steps) { trip.steps = true; draw(); }
 }
 function noAnswer() { // the search stays put, ready to change
   clearInterval(ticking); clearInterval(refreshing);
@@ -602,7 +636,7 @@ function draw() {
   $('answer').replaceChildren(...(trip.steps ? [...alerts(), stepList(o), startButton(o)].filter(Boolean) : [
     el('h2', { class: 'visually-hidden' }, trip.ways.length === 1 ? 'One way to get there' : `${trip.ways.length} ways to get there`),
     trip.result.note && el('p', { class: 'alert' }, trip.result.note),
-    el('ul', { class: 'ways' }, ...trip.ways.map(way)),
+    el('ul', { class: 'ways' }, ...trip.ways.map(way), trip.result.more && el('li', { class: 'more', 'aria-label': 'Looking for more ways' }, el('i'), el('i'))),
     el('button', { type: 'button', class: 'again', onclick: planAgain }, 'Plan again'),
   ].filter(Boolean)));
   if (trip.steps && isRide(o) && !unfolded.length) for (const d of $('answer').querySelectorAll('.bike details, .walk details')) d.open = true; // nothing else to see

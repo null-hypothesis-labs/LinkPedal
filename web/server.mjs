@@ -27,6 +27,7 @@ const HEADERS = {
   'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
+const BEAT_MS = 5000;
 class BadRequest extends Error {}
 
 function readPoint(p) {
@@ -59,9 +60,9 @@ export function makeServer({ search, gate = makeGate(), otp, feedTimes, limes, s
       places: search(String(text ?? '').slice(0, 100), near && inArea(readPoint(near)) ? readPoint(near) : undefined),
     }),
     '/api/near': async ({ at }) => search.nameOf(readPoint(at)),
-    '/api/plan': ({ from, to, when, bike, transit, maxTransfers }) => plan({
+    '/api/plan': ({ from, to, when, bike, transit, maxTransfers }, first) => plan({
       from: readPoint(from), to: readPoint(to), when: readWhen(when), bike: readBike(bike), transit: readTransit(transit), transfers: [0, 1, 2, 3].includes(maxTransfers) ? maxTransfers : Infinity,
-    }, { otp, feedTimes, streets, racks, elevators, stations }),
+    }, { otp, feedTimes, streets, racks, elevators, stations, first, later: gate.later, over: gate.over }),
     '/api/hill': ({ from, to, bike }) => skippedHill({ from: readPoint(from), to: readPoint(to), bike: readBike(bike) }, { otp, streets }),
     '/api/refresh': async ({ ids }) => {
       if (!Array.isArray(ids) || !ids.length || ids.length > 6 || !ids.every((id) => /^[\w+/=-]{1,600}$/.test(id))) throw new BadRequest('Nothing to refresh.');
@@ -82,6 +83,7 @@ export function makeServer({ search, gate = makeGate(), otp, feedTimes, limes, s
       return req.headers['if-none-match']?.replace('W/', '') === tag ? res.writeHead(304, { ...HEADERS, ETag: tag }).end() : send(200, type, body, { ETag: tag });
     };
     const path = req.url.split('?')[0];
+    let line = null, beat = null, answered = false;
     try {
       if (req.method === 'POST' && Object.hasOwn(api, path)) {
         const plans = path === '/api/plan' || path === '/api/hill', wait = (plans ? heavy : light)(visitor(req));
@@ -90,7 +92,18 @@ export function makeServer({ search, gate = makeGate(), otp, feedTimes, limes, s
         if (!plans) return json(200, await api[path](asked));
         const left = new AbortController();
         res.on('close', () => { if (!res.writableFinished) left.abort(); });
-        return json(200, await gate.trip(path + JSON.stringify(asked), () => api[path](asked), left.signal));
+        // A page that can take the answer in two parts gets the main one first, each on a line of its own.
+        // Until then it hears every few seconds how many trips are ahead, or a phone hangs up after a minute of silence.
+        const key = path + JSON.stringify(asked);
+        if (req.headers.accept === 'application/x-ndjson') {
+          line = (data) => {
+            if (!res.headersSent) res.writeHead(200, { ...HEADERS, 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+            res.write(`${JSON.stringify(data)}\n`);
+          };
+          beat = setInterval(() => line(answered ? {} : { ahead: gate.ahead(key) }), BEAT_MS);
+        }
+        const answer = await gate.trip(key, (first) => api[path](asked, first), { signal: left.signal, first: line && ((main) => { answered = true; line(main); }) });
+        return line ? (line(answer), res.end()) : json(200, answer);
       }
       if (req.method === 'GET' && Object.hasOwn(FILES, path)) return file(FILES[path][1], await readFile(join(here, 'public', FILES[path][0])));
       // How it's going, in numbers only. Caddy keeps it private.
@@ -110,11 +123,13 @@ export function makeServer({ search, gate = makeGate(), otp, feedTimes, limes, s
       return json(404, { problem: 'Not found.' });
     } catch (error) {
       if (res.destroyed) return; // they left
-      if (error instanceof BadRequest) return json(400, { problem: error.message });
-      if (error instanceof Busy) return json(503, { problem: 'A lot of people are planning trips right now. Try again in a minute.' }, { 'Retry-After': 5 });
+      if (answered) return res.end(); // they have the main answer
+      const fail = (code, problem, wait) => (res.headersSent ? res.end(`${JSON.stringify({ problem, failed: code })}\n`) : json(code, { problem }, wait && { 'Retry-After': wait }));
+      if (error instanceof BadRequest) return fail(400, error.message);
+      if (error instanceof Busy) return fail(503, 'A lot of people are planning trips right now. Try again in a minute.', 5);
       console.error(path, error.name, error.cause?.cause?.code ?? error.cause?.code ?? error.message);
-      return json(503, { problem: 'We couldn’t plan that trip. Try again in a minute.' }, { 'Retry-After': 3 });
-    }
+      return fail(503, 'We couldn’t plan that trip. Try again in a minute.', 3);
+    } finally { clearInterval(beat); }
   });
   server.requestTimeout = 15000; // to send the question, not to wait for the answer
   server.headersTimeout = 10000;

@@ -3,5 +3,7 @@ DOMAIN {
 	encode
 	@private path /limes/engine /health
 	respond @private 404
-	reverse_proxy 127.0.0.1:3000
+	reverse_proxy 127.0.0.1:3000 {
+		flush_interval -1 # the main answer goes out before the rest is ready
+	}
 }

@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Environment=NODE_ENV=production
 WorkingDirectory=/opt/glyde/web
-ExecStart=/opt/node/bin/node server.mjs
+ExecStart=/opt/node/bin/node --max-old-space-size=600 server.mjs
 User=glyde
 Restart=always
 RestartSec=5

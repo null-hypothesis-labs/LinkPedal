@@ -62,12 +62,13 @@ export function writeLegId(n) {
 
 export function makeOtp(url, { fetcher = fetch, staleMs = 90000, gate = makeGate() } = {}) {
   // keepMs: how long the same question gets the same answer.
-  const ask = (query, keepMs) => gate.ask(query, async (signal) => {
+  // Kept as text: unpacked, an answer takes twice the memory, and a trip has up to a hundred.
+  const ask = async (query, keepMs) => JSON.parse(await gate.ask(query, async (signal) => {
     const res = await fetcher(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }), signal });
-    const body = await res.json();
+    const text = await res.text(), body = JSON.parse(text);
     if (!body.data) throw new Error(body.errors?.[0]?.message ?? `engine answered ${res.status}`);
-    return body.data;
-  }, keepMs);
+    return text;
+  }, keepMs)).data;
   // Live only when the engine has a live time and that agency's feed is under 90 seconds old.
   const isLive = (leg, feeds, now) => {
     const time = feeds[leg.line?.id.split(':')[0]];

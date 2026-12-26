@@ -6,7 +6,7 @@ import { setTimes, retime, brokenTransfer, parts, itinerary } from '../public/tr
 import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromCity } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
-import { makeSearch, nameOf } from '../lib/places.mjs';
+import { makeSearch } from '../lib/places.mjs';
 import { climbFeet, dropFeet, hillLine, oneRide, toOption, stopNumber, lineName, rideMinutes, howToRide, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
 import { parkingSpot, makeParking } from '../lib/parking.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -203,7 +203,7 @@ test('small bumps in the height map are no climb and cost no time', () => {
 test('a ride is asked for both ways by day, and the quicker one is kept', async () => {
   let asked;
   const trip = (duration) => ({ routingErrors: [], tripPatterns: [{ legs: [{ mode: 'bicycle', duration, distance: 2000, steps: [], fromPlace: { name: 'a' }, toPlace: { name: 'b' }, pointsOnLink: { points: '' }, expectedStartTime: '2026-12-28T18:00:00Z', expectedEndTime: '2026-12-28T18:20:00Z' }] }] });
-  const otp = makeOtp('x', { fetcher: async (_, { body }) => { asked = JSON.parse(body).query; return { json: async () => ({ data: { way0: trip(1200), way1: trip(600) } }) }; } });
+  const otp = makeOtp('x', { fetcher: async (_, { body }) => { asked = JSON.parse(body).query; return Response.json({ data: { way0: trip(1200), way1: trip(600) } }); } });
   const place = { lat: 47.6, lon: -122.3 };
   const { option: ride } = await otp.ride({ from: place, to: place, at: Date.parse('2026-12-28T18:00:00Z'), bike: 'bike' });
   assert.equal(ride.minutes, 10);
@@ -502,7 +502,7 @@ test('Lime tells scooters from bikes, keeps rides near a Lime, and can leave out
     const { query } = JSON.parse(body); asked.push(query);
     const data = Object.fromEntries([...query.matchAll(/(\w+):trip\(/g)].map(([, k]) => [k, reply]));
     if (query.includes('directMode')) data.bike_rental = { ...reply, tripPatterns: [{ legs: [leg('foot', walking), leg('bicycle', 600, true, 'scooter')] }] };
-    return { json: async () => ({ data }) };
+    return Response.json({ data });
   };
   const otp = makeOtp('x', { fetcher }), place = { lat: 47.6, lon: -122.3 };
   const { option: found } = await otp.ride({ from: place, to: place, at: T, bike: 'lime' });
@@ -524,7 +524,7 @@ test('Limes at a parking spot reach the engine as ordinary ones', () => {
 test('a stop the engine calls too similar is still ours to choose, one outside the search isn’t', async () => {
   const at0 = (m) => new Date(at(m)).toISOString();
   const trip = (stop, ...tags) => ({ systemNotices: tags.map((tag) => ({ tag })), legs: [{ id: stop, mode: 'bus', duration: 300, distance: 1000, line: { id: 'kcm:1', publicCode: '72', transportMode: 'bus' }, fromPlace: { name: 'A' }, toPlace: { name: stop }, expectedStartTime: at0(5), expectedEndTime: at0(10) }] });
-  const fetcher = async (_, { body }) => ({ json: async () => ({ data: { [JSON.parse(body).query.match(/(\w+):trip\(/)[1]]: { routingErrors: [], tripPatterns: [trip('far'), trip('near', 'similar-legs-filter-85p-1x'), trip('late', 'similar-legs-filter-85p-1x', 'outside-search-window')] } } }) });
+  const fetcher = async (_, { body }) => Response.json({ data: { [JSON.parse(body).query.match(/(\w+):trip\(/)[1]]: { routingErrors: [], tripPatterns: [trip('far'), trip('near', 'similar-legs-filter-85p-1x'), trip('late', 'similar-legs-filter-85p-1x', 'outside-search-window')] } } });
   const place = { lat: 47.6, lon: -122.3 };
   const { options } = await makeOtp('x', { fetcher }).trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'bike', transit: ['bus'], transfers: 0 }, {}, T);
   assert.deepEqual([...new Set(options.map((o) => o.legs[0].to))], ['far', 'near']);
@@ -773,11 +773,11 @@ test('a ride with a wall gets a second way, unless it’s much longer, much busi
 });
 
 test('a spot on the map is named after the address or corner by it, or the closest place', () => {
-  const spot = (name, kind, lat, lon) => ({ name, kind, lat, lon, detail: 'Seattle' });
-  const spots = [spot('100 Pine Street', 'Address', 47.6, -122.3), spot('Pine Street', 'Street', 47.6002, -122.3), spot('Big Park', 'Park', 47.602, -122.3)];
-  assert.equal(nameOf(spots, { lat: 47.6003, lon: -122.3 }).name, '100 Pine Street');
-  assert.equal(nameOf(spots, { lat: 47.6015, lon: -122.3 }).name, 'Near Big Park');
-  assert.equal(nameOf(spots, { lat: 47.7, lon: -122.3 }).name, 'Spot on the map');
+  const spot = (name, kind, lat, lon) => [name, 'Seattle', kind, lat, lon, 1, ''].join('\t');
+  const { nameOf } = makeSearch([spot('100 Pine Street', 'Address', 47.6, -122.3), spot('Pine Street', 'Street', 47.6002, -122.3), spot('Big Park', 'Park', 47.602, -122.3)].join('\n'));
+  assert.equal(nameOf({ lat: 47.6003, lon: -122.3 }).name, '100 Pine Street');
+  assert.equal(nameOf({ lat: 47.6015, lon: -122.3 }).name, 'Near Big Park');
+  assert.equal(nameOf({ lat: 47.7, lon: -122.3 }).name, 'Spot on the map');
 });
 
 // Goes east, then around a block to the north, and on east. Or straight on.

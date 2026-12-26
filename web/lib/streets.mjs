@@ -44,44 +44,52 @@ export function makeStreets(folder) {
   function load(x, y) {
     const key = `${x}_${y}`;
     if (tiles.has(key)) return tiles.get(key);
-    const cells = new Map();
+    // Packed: four numbers for each piece of street and its kind, and for each cell the pieces in it, after how many there are.
+    const lines = [], kinds = [], cells = new Map(), left = (x * UNITS) / CELL, top = (y * UNITS) / CELL;
+    let entries = 0;
     for (const [type, forward, back, paved, , ...steps] of [...(read(folder, key)?.roads ?? []), ...(read(folder, `${key}.extra`) ?? [])]) {
       if (type === 9) continue;
       let px = x * UNITS + steps[0], py = y * UNITS + steps[1];
       for (let i = 2; i < steps.length; i += 2) {
-        const seg = [px, py, px + steps[i], py + steps[i + 1], type, forward, back, paved];
-        [px, py] = [seg[2], seg[3]];
-        for (let cy = Math.floor(Math.min(seg[1], seg[3]) / CELL); cy <= Math.floor(Math.max(seg[1], seg[3]) / CELL); cy++) {
-          for (let cx = Math.floor(Math.min(seg[0], seg[2]) / CELL); cx <= Math.floor(Math.max(seg[0], seg[2]) / CELL); cx++) {
-            const c = `${cx},${cy}`;
-            if (cells.has(c)) cells.get(c).push(seg); else cells.set(c, [seg]);
+        const nx = px + steps[i], ny = py + steps[i + 1], n = kinds.length / 4;
+        lines.push(px, py, nx, ny); kinds.push(type, forward, back, paved);
+        for (let cy = Math.floor(Math.min(py, ny) / CELL); cy <= Math.floor(Math.max(py, ny) / CELL); cy++) {
+          for (let cx = Math.floor(Math.min(px, nx) / CELL); cx <= Math.floor(Math.max(px, nx) / CELL); cx++) {
+            const c = (cx - left) * 65536 + cy - top;
+            if (cells.has(c)) cells.get(c).push(n); else { cells.set(c, [n]); entries++; }
+            entries++;
           }
         }
+        [px, py] = [nx, ny];
       }
     }
-    if (tiles.size > 60) tiles.delete(tiles.keys().next().value);
-    tiles.set(key, cells);
-    return cells;
+    const list = new Int32Array(entries);
+    let next = 0;
+    for (const [c, pieces] of cells) { cells.set(c, next); list[next++] = pieces.length; for (const n of pieces) list[next++] = n; }
+    const tile = { key, line: Float64Array.from(lines), kind: Uint8Array.from(kinds), list, at: (cx, cy) => cells.get((cx - left) * 65536 + cy - top) ?? -1 };
+    tiles.set(key, tile);
+    return tile;
   }
   function closest(ax, ay, bx, by) {
     const mx = (ax + bx) / 2, my = (ay + by) / 2, len = Math.hypot(bx - ax, by - ay) || 1;
-    const cells = load(Math.floor(mx / UNITS), Math.floor(my / UNITS));
-    let best = null, score = 24; // about 10 m
+    const { line, kind, list, at } = load(Math.floor(mx / UNITS), Math.floor(my / UNITS)), mcx = Math.floor(mx / CELL), mcy = Math.floor(my / CELL);
+    let best = -1, along = true, score = 24; // about 10 m
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
-        for (const s of cells.get(`${Math.floor(mx / CELL) + dx},${Math.floor(my / CELL) + dy}`) ?? []) {
-          const sx = s[2] - s[0], sy = s[3] - s[1], l = Math.hypot(sx, sy);
+        const start = at(mcx + dx, mcy + dy);
+        for (let k = start < 0 ? 0 : list[start]; k > 0; k--) {
+          const n = list[start + list[start] - k + 1], x = line[n * 4], y = line[n * 4 + 1];
+          const sx = line[n * 4 + 2] - x, sy = line[n * 4 + 3] - y, l = Math.hypot(sx, sy);
           if (!l) continue;
-          const t = Math.max(0, Math.min(1, ((mx - s[0]) * sx + (my - s[1]) * sy) / (l * l)));
+          const t = Math.max(0, Math.min(1, ((mx - x) * sx + (my - y) * sy) / (l * l)));
           const way = ((bx - ax) * sx + (by - ay) * sy) / (l * len); // 1 same way, -1 the other way
-          const d = Math.hypot(mx - s[0] - t * sx, my - s[1] - t * sy) + (1 - Math.abs(way)) * (len > 6 ? 40 : 5);
-          if (d < score) [score, best] = [d, comfortOf(s, way > 0)];
+          const d = Math.hypot(mx - x - t * sx, my - y - t * sy) + (1 - Math.abs(way)) * (len > 6 ? 40 : 5);
+          if (d < score) { score = d; best = n; along = way > 0; }
         }
       }
     }
-    return best;
+    return best < 0 ? null : { kind: comfort(kind[best * 4], kind[best * 4 + (along ? 1 : 2)]), paved: Boolean(kind[best * 4 + 3]) };
   }
-  const comfortOf = (s, forward) => ({ kind: comfort(s[4], forward ? s[5] : s[6]), paved: Boolean(s[7]) });
 
   // The closest street a bike can start from. The middle of a stadium or a big park isn't on one.
   function toStreet(place) {
@@ -92,13 +100,15 @@ export function makeStreets(folder) {
       for (let dy = -ring; dy <= ring; dy++) {
         for (let dx = -ring; dx <= ring; dx += Math.abs(dy) === ring ? 1 : 2 * ring || 1) {
           const cx = Math.floor(x / CELL) + dx, cy = Math.floor(y / CELL) + dy;
-          for (const s of load(Math.floor((cx * CELL) / UNITS), Math.floor((cy * CELL) / UNITS)).get(`${cx},${cy}`) ?? []) {
-            if (seen.has(s) || s[4] === 0 || s[4] === 7) continue;
-            seen.add(s);
-            const sx = s[2] - s[0], sy = s[3] - s[1];
-            const t = Math.max(0, Math.min(1, ((x - s[0]) * sx + (y - s[1]) * sy) / (sx * sx + sy * sy || 1)));
-            const px = s[0] + t * sx, py = s[1] + t * sy;
-            const d = Math.hypot(x - px, y - py) + (s[4] === 5 || !s[7] ? 60 : 0); // rather a real street than a service road or a dirt path
+          const { key, line, kind, list, at } = load(Math.floor((cx * CELL) / UNITS), Math.floor((cy * CELL) / UNITS)), start = at(cx, cy);
+          for (const n of start < 0 ? [] : list.subarray(start + 1, start + 1 + list[start])) {
+            const piece = `${key} ${n}`, type = kind[n * 4];
+            if (type === 0 || type === 7 || seen.has(piece)) continue;
+            seen.add(piece);
+            const ax = line[n * 4], ay = line[n * 4 + 1], sx = line[n * 4 + 2] - ax, sy = line[n * 4 + 3] - ay;
+            const t = Math.max(0, Math.min(1, ((x - ax) * sx + (y - ay) * sy) / (sx * sx + sy * sy || 1)));
+            const px = ax + t * sx, py = ay + t * sy;
+            const d = Math.hypot(x - px, y - py) + (type === 5 || !kind[n * 4 + 3] ? 60 : 0); // rather a real street than a service road or a dirt path
             if (d < score) [score, best] = [d, [px, py]];
           }
         }

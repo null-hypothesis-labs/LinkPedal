@@ -96,7 +96,7 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 
 ## Putting it on a server
 
-`deploy/send.sh` puts the Seattle app on an Ubuntu 24.04 server, or updates it there. Build everything on this computer first. The server needs 4 GB of memory, ports 80 and 443 open, and a domain that points at it. Tried on a server with 2 ARM cores and 4 GB: it gives the same trips as a Mac, in about 5 seconds each instead of 2, and it can't keep up with 4 people asking at the same moment yet. It also locks the server down: only keys can sign in, and security updates install themselves (`deploy/lock.sh`).
+`deploy/send.sh` puts the Seattle app on an Ubuntu 24.04 server, or updates it there. Build everything on this computer first. The server needs 4 GB of memory, ports 80 and 443 open, and a domain that points at it. Tried on a server with 2 ARM cores and 4 GB: it gives the same trips as a Mac. With 40 people searching over two minutes, the main answer came in 2 seconds (5 at most). With 100 people over three minutes it took about 10 (20 at most). When 100 searched in the same second, all of them got their trip, but the last one waited 3 minutes. The flatter ways are looked for after that and show up later. When it is busy, people wait in line and see how many are ahead of them. It also locks the server down: only keys can sign in, and security updates install themselves (`deploy/lock.sh`).
 
 ```bash
 deploy/send.sh ubuntu@203.0.113.5 example.com
