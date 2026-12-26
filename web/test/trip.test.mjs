@@ -227,6 +227,8 @@ test('streets are graded by the space a bike gets, in the direction of travel', 
   assert.equal(kind({ highway: 'footway' }), 'walk');
   assert.equal(grade({ highway: 'path', bicycle: 'yes', surface: 'fine_gravel' }).paved, 0);
   assert.equal(grade({ highway: 'residential' }).paved, 1);
+  assert.equal(kind({ highway: 'footway', bicycle: 'yes' }), 'path');
+  assert.equal(kind({ highway: 'footway', bicycle: 'yes', opened: 'yes' }), 'walk', 'opened for the engine, but still a foot path');
 });
 
 test('the next turn and the way left are measured along the route', () => {

@@ -16,7 +16,8 @@ export function grade(t) {
   const type = TYPES[t.highway?.replace('_link', '')];
   if (type === undefined || t.area === 'yes' && type !== 7) return null;
   const paved = t.surface && LOOSE.test(t.surface) ? 0 : 1;
-  const forBikes = type === 6 || (type === 7 && /designated|yes/.test(t.bicycle ?? '') && t.footway !== 'sidewalk');
+  // Paths that engine/seattle/open-paths.sh opened stay foot paths here.
+  const forBikes = type === 6 || (type === 7 && !t.opened && /designated|yes/.test(t.bicycle ?? '') && t.footway !== 'sidewalk');
   if (forBikes) return { type: 6, forward: PROTECTED, back: PROTECTED, paved, hidden: t.footway === 'crossing' || t.cycleway === 'crossing' };
   const best = (...keys) => Math.max(NONE, ...keys.map((k) => LEVEL[t[k]] ?? NONE));
   const oneway = t.oneway === 'yes';

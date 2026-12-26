@@ -125,6 +125,9 @@ Then in `web/`, also with `CITY=san-francisco` in front: `npm run places`, `npm 
 - The engine's hill times are too slow here too, so when no station is close and the ride all the way takes over 90 minutes, it looks up to 75 engine minutes away.
 - Checked with rides and walks between the street and the platforms of all 38 stations in that area, and 16 trips by bike and e-bike. Nobody has ridden one yet.
 
+## Foot paths in Seattle
+The engine keeps bikes off every foot path without a bike tag, so leaving an apartment complex or crossing a campus could take half a mile extra. `engine/seattle/open-paths.sh` opens paved ones when the map is fetched, since [Seattle allows bikes on sidewalks and public paths](https://seattle.gov/transportation/projects-and-programs/programs/bike-program/rules-of-the-road) if they yield to people walking. Paths marked "dismount" or private, unpaved ones and sidewalks beside a street stay closed. Of 52 test rides, 6 got easier, 1 slightly harder and 45 stayed the same.
+
 ## Another city
 The app's side is an entry in `web/lib/city.mjs`: name, time zone, map edges, what runs there and feeds. The engine's side is a case in `engine/get-data.sh` and a folder like `engine/san-francisco/` with the agencies in `build-config.json` and the live feeds in `router-config.json`. Bike share with docks isn't supported.
 

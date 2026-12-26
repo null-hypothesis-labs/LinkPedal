@@ -26,7 +26,8 @@ case "$CITY" in
     get sound-transit.gtfs.zip https://www.soundtransit.org/GTFS-rail/40_gtfs.zip
     get king-county-metro.gtfs.zip https://www.soundtransit.org/GTFS-KCM/google_transit.zip
     hills . n48w123
-    map seattle.osm.pbf -122.46,47.40,-122.10,47.85 washington-latest.osm.pbf ;;
+    map download/seattle-as-mapped.osm.pbf -122.46,47.40,-122.10,47.85 washington-latest.osm.pbf
+    [ -f seattle.osm.pbf ] || seattle/open-paths.sh download/seattle-as-mapped.osm.pbf seattle.osm.pbf ;;
   san-francisco)
     # This is the newest schedule, which may start a few weeks from now. The one for today is on https://www.bart.gov/schedules/developers/gtfs
     get san-francisco/bart.gtfs.zip https://www.bart.gov/dev/schedules/google_transit.zip
