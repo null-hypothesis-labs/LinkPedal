@@ -1,4 +1,4 @@
-# LinkPedal
+# GLYDE Link
 Solving Bike Commute
 
 A bike and transit trip planner for Seattle, with a first version for the San Francisco Bay Area. It tells a rider which station to ride to, how much climbing the train saves, and when to leave.

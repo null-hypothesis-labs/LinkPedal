@@ -18,7 +18,7 @@ async function post(path, body) {
   let res;
   try {
     res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
-  } catch { throw new Error('This page can’t reach LinkPedal. Check your connection, and that npm start is still running.'); }
+  } catch { throw new Error('This page can’t reach GLYDE Link. Check your connection, and that npm start is still running.'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.problem ?? 'Something went wrong. Try again.');
   return data;

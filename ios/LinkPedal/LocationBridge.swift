@@ -47,7 +47,7 @@ final class LocationBridge: NSObject, WKScriptMessageHandler, CLLocationManagerD
     """
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        // Only LinkPedal's own page may ask, never a frame or another site.
+        // Only GLYDE Link's own page may ask, never a frame or another site.
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, allowedPage(url) else { return }
         wanted = message.body as? Bool ?? false
         keepScreenOn(wanted)

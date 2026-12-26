@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where the LinkPedal server is. In the Simulator that's this Mac. On a phone, it's the Mac's address on your Wi-Fi.
+/// Where the GLYDE Link server is. In the Simulator that's this Mac. On a phone, it's the Mac's address on your Wi-Fi.
 enum Server {
     static let key = "server"
     static let standard = "http://localhost:3000"

@@ -32,7 +32,7 @@ struct Home: View {
 
     private var findServer: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("LinkPedal isn’t answering").font(.custom("AvenirNext-Bold", size: 28))
+            Text("GLYDE Link isn’t answering").font(.custom("AvenirNext-Bold", size: 28))
             Text("Start it on your Mac with npm run phone, then type the address it shows.").font(.custom("AvenirNext-Medium", size: 17))
             TextField("your-mac.local:3000", text: $typed)
                 .font(.custom("AvenirNext-DemiBold", size: 19))

@@ -1,4 +1,4 @@
-// The LinkPedal web server: the page, place search, and trip plans.
+// The GLYDE Link web server: the page, place search, and trip plans.
 // Typed addresses and locations are never logged or stored.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -104,7 +104,7 @@ if (import.meta.main) {
   const feedTimes = makeFeeds(config);
   const otp = makeOtp(process.env.OTP_URL ?? `http://localhost:${CITY.ports.engine}/otp/transmodel/v3`);
   makeServer({ search: loadSearch(index), otp, feedTimes, limes: makeLimes(), streets: makeStreets(join(DATA, 'map')), racks: makeParking(join(DATA, 'parking.json')), elevators: makeElevators() }).listen(port, host, () => {
-    console.log(`LinkPedal ${CITY.name} is at http://localhost:${port}/`);
+    console.log(`GLYDE Link ${CITY.name} is at http://localhost:${port}/`);
     if (host === '0.0.0.0') console.log(`On a phone on the same Wi-Fi: http://${hostname().replace(/\.local$/, '')}.local:${port}/`);
   });
 }

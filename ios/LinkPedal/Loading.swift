@@ -7,7 +7,7 @@ struct Loading: View {
     @State private var start = Date.now
 
     private static let speed = 72.0, wheel = 21.0 // points a second, and the size of a wheel on the ground
-    private static let boxes = 281.0, title = 73.0 // the page's search boxes and its name, which leave the drawing the space between
+    private static let boxes = 281.0, title = 92.0 // the page's search boxes and its name, which leave the drawing the space between
 
     /// The page's drawing is 390 by 204 with the road 14 above its edge. It fills its space, at most 330 high.
     private static func place(_ size: CGSize, _ insets: EdgeInsets) -> (scale: Double, middle: Double, road: Double) {
@@ -49,7 +49,7 @@ struct Loading: View {
             .ignoresSafeArea()
         }
         .accessibilityElement()
-        .accessibilityLabel("Opening LinkPedal")
+        .accessibilityLabel("Opening GLYDE Link")
     }
 
     private static let ink = Color(red: 0.043, green: 0.043, blue: 0.047), orange = Color(red: 0.882, green: 0.290, blue: 0.125)
