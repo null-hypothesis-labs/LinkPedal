@@ -8,8 +8,8 @@ import { CITY } from './city.mjs';
 
 const SINGLE_REACH = 30; // minutes of riding to or from the stop when there is no transfer
 const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
-  bike: ['4.47', 'triangle,triangleFactors:{time:0.4,slope:0.3,safety:0.3}'],
-  ebike: ['6.7', 'triangle,triangleFactors:{time:0.4,slope:0,safety:0.6}'],
+  bike: ['4.47', 'triangle,triangleFactors:{time:0.2,slope:0.3,safety:0.5}'],
+  ebike: ['6.7', 'triangle,triangleFactors:{time:0.1,slope:0,safety:0.9}'],
 };
 BIKES.lime = BIKES.ebike;
 // The Ballard Locks let people walk a bike across from 7 am to 9 pm. The engine doesn't know the hours. But it only walks a bike that far
@@ -99,13 +99,19 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
       .filter((o) => bike !== 'lime' || (o.legs.some((l) => l.lime) && onFoot(o) <= LONGEST_WALK)).sort((a, b) => a.minutes - b.minutes);
     return { option: ways[0] ?? null, errors: found[0].routingErrors.map((e) => e.code) };
   }
-  // Riding your own bike by way of other spots, or weighed another way. Comes back as one ride.
-  async function rideVia({ stops, at, way }) {
-    const found = Object.values(await ask(`{${stops.slice(1).map((to, i) => `part${i}:trip(from:${point(stops[i])},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      ${howToRide('bike', at, way)},modes:{directMode:bicycle}){tripPatterns{legs{${LEG}}}}`).join(' ')}}`));
-    if (found.some((t) => !t.tripPatterns.length || t.tripPatterns[0].legs.some((l) => l.mode !== 'bicycle'))) return null;
-    return sumUp([oneRide(found.flatMap((t) => t.tripPatterns[0].legs))].map((l) => toLeg(l, () => false)));
+  // Riding by way of other spots, each part weighed in each of these ways. Comes back as one ride for every mix of parts.
+  async function ridesVia({ stops, at, ways = [undefined], bike = 'bike' }) {
+    const found = await ask(`{${stops.slice(1).flatMap((to, i) => ways.map((way, w) => `part${i}_${w}:trip(from:${point(stops[i])},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
+      ${howToRide(bike, at, way)},modes:{directMode:bicycle}){tripPatterns{legs{${LEG}}}}`)).join(' ')}}`);
+    let mixes = [[]];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const parts = ways.map((_, w) => found[`part${i}_${w}`].tripPatterns[0]?.legs).filter((legs) => legs?.length && legs.every((l) => l.mode === 'bicycle'));
+      const different = [...new Map(parts.map((legs) => [legs.map((l) => l.pointsOnLink.points).join(), legs])).values()];
+      mixes = mixes.flatMap((mix) => different.map((legs) => [...mix, ...legs]));
+    }
+    return mixes.map((legs) => sumUp([toLeg(oneRide(structuredClone(legs)), () => false, bike)]));
   }
+  const rideVia = async ({ way, ...trip }) => (await ridesVia({ ...trip, ways: [way] }))[0] ?? null;
   // Every stop on this bus or train's whole run, with its times. on and off say where in the list the rider gets on and off.
   async function run(leg) {
     const name = readLegId(leg.id);
@@ -145,7 +151,7 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
       }];
     }));
   }
-  return { trips, ride, rideVia, refresh, run, hop, ways, walk, sumUp };
+  return { trips, ride, rideVia, ridesVia, refresh, run, hop, ways, walk, sumUp };
 }
 
 // The stops passed between getting on and getting off.

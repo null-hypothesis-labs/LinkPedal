@@ -238,7 +238,7 @@ let ticking, refreshing;
 const hills = new Map(); // the hills skipped, by station pair
 
 // The pick comes first, then the rest from best to worst.
-const waysOf = (result) => [result.best, ...[...result.others, result.ride, result.gentle].filter(Boolean).sort((a, b) => a.effort - b.effort)].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
+const waysOf = (result) => [result.best, ...[...result.others, result.ride, result.gentle, result.trail].filter(Boolean).sort((a, b) => a.effort - b.effort)].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
 let asking = 0;
 async function findTrip(ask) {
   const turn = ++asking, stay = onResults();
@@ -316,7 +316,7 @@ const isRide = (o) => !o.legs.some((l) => l.kind === 'transit');
 const leavingNow = () => trip.when.mode === 'now';
 const placeName = (name) => (name === 'Origin' ? trip.from.name : name === 'Destination' ? trip.to.name : name);
 const lineName = (l) => (l.service === 'Bus' ? (/line/i.test(l.line) ? l.line : `Bus ${l.line}`) : l.service === 'Link' ? `Link ${l.line}` : l.service === 'Water Taxi' ? 'Water Taxi' : l.line || l.service);
-const key = (o) => `${o.gentle ? 'gentle ' : ''}${o.legs.map((l) => l.id ?? l.kind).join('|')}`;
+const key = (o) => `${o.gentle ? 'gentle ' : ''}${o.trail ? `${o.trail} ` : ''}${o.legs.map((l) => l.id ?? l.kind).join('|')}`;
 
 // The hill between two stops, measured from the street just outside each one.
 function outside(leg, fromEnd) {
@@ -472,12 +472,12 @@ function drawBar(o) {
 }
 // One row for each way. Tap it and the details open inside it.
 function way(x, i) {
-  const open = trip.open === i, name = isRide(x) ? `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} all the way${x.gentle ? ', less steep' : ''}` : `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
+  const open = trip.open === i, name = isRide(x) ? `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} all the way${x.gentle ? ', less steep' : ''}${x.trail ? `, ${x.trail}` : ''}` : `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
   return el('li', { class: open && 'open' },
     el('button', { type: 'button', id: `way-${i}`, 'aria-expanded': String(open), 'aria-controls': open && 'details', onclick: () => toggle(i) },
       el('span', { class: 'visually-hidden' }, `${name}, `), el('span', { class: 'when' }, el('strong', {}, duration(x.minutes)), ' ', el('span', { id: `clock-${i}`, class: 'clock' }, rowClock(x, Date.now()))), tinyHill(x, heightRange(trip.ways)),
       signs(x), el('span', { class: 'up' }, slope(UP), feet(x.climbFt), el('span', { class: 'visually-hidden' }, ' uphill')),
-      x.gentle && el('span', { class: 'gentle', 'aria-hidden': 'true' }, 'Less steep'),
+      (x.gentle || x.trail) && el('span', { class: 'gentle', 'aria-hidden': 'true' }, x.trail ?? 'Less steep'),
       x.elevators?.length > 0 && el('span', { class: 'broken' }, `Elevator out at ${x.elevators.join(' and ')}`)),
     open && el('div', { id: 'details' }, ...details(x)));
 }
@@ -486,7 +486,7 @@ function way(x, i) {
 const rise = (o) => el('p', { class: 'rise' },
   el('span', {}, slope(UP), el('b', {}, feet(o.climbFt)), 'up'),
   el('span', {}, slope(DOWN), el('b', {}, feet(o.dropFt)), 'down'),
-  isRide(o) && trip.result.gentle && el('span', {}, el('b', {}, `${Math.round(o.legs[0].steep.top)}%`), 'steepest'));
+  isRide(o) && (trip.result.gentle || trip.result.trail) && el('span', {}, el('b', {}, `${Math.round(o.legs[0].steep.top)}%`), 'steepest'));
 
 // What the ride is like, in one line that also explains the strip under the chart.
 function streetKey(o) {
@@ -640,7 +640,7 @@ async function reroute() {
   try {
     const result = await post('/api/plan', { from: at(from), to: at(to), when: { mode: 'now' }, bike, transit, maxTransfers });
     if (!going || result.problem) return;
-    const ways = waysOf(result), alike = ways.filter((o) => lines(o) === lines(had)), same = ways.indexOf(alike.find((o) => o.gentle === had.gentle) ?? alike[0]);
+    const ways = waysOf(result), alike = ways.filter((o) => lines(o) === lines(had)), same = ways.indexOf(alike.find((o) => o.gentle === had.gentle && o.trail === had.trail) ?? alike[0]);
     trip = { ...trip, from, when: { mode: 'now' }, result, ways, updatedAt: result.plannedAt };
     pickers.from.set(from); form.elements.when.value = 'now'; showWhen(); nameFilters();
     show(Math.max(0, same));

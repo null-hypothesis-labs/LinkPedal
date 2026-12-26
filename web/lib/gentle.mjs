@@ -7,7 +7,8 @@ const STEEP = 0.07; // counted as steep
 const WALL = 8; // percent over 300 ft: from here on a rider is offered another way
 const ASIDE = [250, 600, 1200]; // metres to each side of the steep part
 const CLOSE = [120, 250]; // the same for a short ride to or from a stop
-const OTHER_WAYS = ['time:1,slope:0,safety:0', 'time:0,slope:1,safety:0', 'time:0,slope:0,safety:1'];
+const QUICKEST = 'time:1,slope:0,safety:0';
+const OTHER_WAYS = [QUICKEST, 'time:0,slope:1,safety:0', 'time:0,slope:0,safety:1'];
 const STEP = 15, SPAN = 6; // the slope is measured over 6 steps of 15 metres, about 300 ft
 
 // profile: [{distance, elevation}] in metres. top: the steepest 300 ft in percent. feet: the climb on steep ground. parts: where it is, hardest first.
@@ -62,7 +63,7 @@ function aside(ride, short) {
 }
 
 // ride: riding all the way. Gives back { ride, gentle }: gentle is null when no other way is worth a line,
-// and the ride itself is swapped when another way is no longer, no higher, less steep and no busier.
+// and the ride itself is swapped when another way is hardly longer, no higher, less steep and no busier.
 // most: the most minutes it may add. short: a ride to or from a stop. It gets fewer tries, so a trip with several stays quick to plan.
 export async function gentler(ride, { from, to, at, most = Math.max(6, ride.minutes * 0.3), short = false }, { otp, streets }) {
   const leg = (o) => o?.legs.length === 1 && o.legs[0].kind === 'bike' ? o.legs[0] : null;
@@ -84,9 +85,47 @@ export async function gentler(ride, { from, to, at, most = Math.max(6, ride.minu
   const less = (o) => { const s = leg(o).steep, drop = first.steep.top - s.top; return s.feet <= first.steep.feet * 0.8 && (drop >= 3 || (drop >= 2 && s.feet <= first.steep.feet / 2)); };
   const best = found.filter(less).sort((a, b) => cost(a) - cost(b))[0];
   if (!best) return { ride, gentle: null };
-  if (best.minutes <= ride.minutes && best.climbFt <= ride.climbFt && busy(best) <= busy(ride)) return { ride: best, gentle: null };
+  if (best.minutes <= ride.minutes + 0.5 && best.climbFt <= ride.climbFt && busy(best) <= busy(ride)) return { ride: best, gentle: null };
   best.gentle = true;
   return { ride, gentle: best };
+}
+
+// Where a ride goes round and comes back: the spots with the longest way between them for how close they are.
+// A city block has at most 1.4 times the straight line, so more than that is a way round something.
+const ROUND = 1.6, LOOP = [250, 1600], EXTRA = 150; // times the straight line, how many metres long the part in between may be, and the least it adds
+export function loops(points, most = 3) {
+  const spots = [], found = [];
+  let far = 0, last = -100;
+  points.forEach((p, i) => {
+    if (i) far += apart(points[i - 1], p);
+    if (far - last >= 60) { spots.push({ p, far }); last = far; }
+  });
+  for (let a = 0; a < spots.length; a++) {
+    for (let b = a + 1; b < spots.length && spots[b].far - spots[a].far <= LOOP[1]; b++) {
+      const length = spots[b].far - spots[a].far, straight = apart(spots[a].p, spots[b].p);
+      if (length >= LOOP[0] && length >= straight * ROUND && length - straight >= EXTRA) found.push({ from: spots[a], to: spots[b], round: length / (straight + 50) });
+    }
+  }
+  const kept = [];
+  for (const l of found.sort((a, b) => b.round - a.round)) if (kept.length < most && kept.every((k) => l.to.far <= k.from.far || l.from.far >= k.to.far)) kept.push(l);
+  return kept.map((l) => [l.from.p, l.to.p].map(([lat, lon]) => ({ lat, lon })));
+}
+
+// The engine shies away from a busy street so much that it can go four blocks around to miss one. So each way round is
+// also asked for the quickest way, and that one is taken when it saves time for at most a block or two of busy street.
+const SAVES = 0.5, BLOCKS = 0.15; // minutes, and miles more on busy streets
+export async function straighter(ride, { from, to, at, bike = 'bike' }, { otp, streets }) {
+  const busy = (l) => streets.describe(l.points).runs.reduce((n, r) => n + (r.kind === 'busy' ? r.miles : 0), 0);
+  for (let round = 0; round < 2; round++) {
+    const now = ride.legs[0];
+    if (ride.legs.length !== 1 || now.kind !== 'bike') return ride;
+    const tries = (await Promise.all(loops(now.points).map((spots) => otp.ridesVia({ stops: [from, ...spots, to], at, bike, ways: [undefined, QUICKEST] }).catch(() => [])))).flat();
+    const [best] = tries.filter((o) => o.minutes <= ride.minutes - SAVES && o.climbFt <= ride.climbFt + 10 && o.legs[0].steep.top <= Math.max(WALL - 1, now.steep.top)
+      && goneOver(o.legs[0].points) <= goneOver(now.points) + 20 && busy(o.legs[0]) <= busy(now) + BLOCKS).sort((a, b) => a.minutes - b.minutes);
+    if (!best) return ride;
+    ride = { ...ride, ...best };
+  }
+  return ride;
 }
 
 const LITTLE = 2; // minutes. A short ride to or from a stop is swapped without a word, so it may only add this much.

@@ -13,10 +13,11 @@ const LEVEL = { track: PROTECTED, separate: PROTECTED, opposite_track: PROTECTED
 // Turns map tags into: type, bike space each way (0 none, 1 shared, 2 lane, 3 protected), paved or not.
 export function grade(t) {
   if (t.railway && !t.highway) return t.tunnel === 'yes' && t.railway !== 'light_rail' ? null : { type: 9, forward: 0, back: 0, paved: 1 };
-  const type = TYPES[t.highway?.replace('_link', '')];
+  let type = TYPES[t.highway?.replace('_link', '')];
+  if (type === 3 && parseInt(t.maxspeed) <= 20 && /mph/.test(t.maxspeed)) type = 4; // a connector this slow rides like a quiet street
   if (type === undefined || t.area === 'yes' && type !== 7) return null;
-  const paved = t.surface && LOOSE.test(t.surface) ? 0 : 1;
-  // Paths that engine/seattle/open-paths.sh opened stay foot paths here.
+  // Paths that engine/seattle/open-paths.sh opened are all paved, whatever it wrote as their surface, and stay foot paths here.
+  const paved = t.surface && !t.opened && LOOSE.test(t.surface) ? 0 : 1;
   const forBikes = type === 6 || (type === 7 && !t.opened && /designated|yes/.test(t.bicycle ?? '') && t.footway !== 'sidewalk');
   if (forBikes) return { type: 6, forward: PROTECTED, back: PROTECTED, paved, hidden: t.footway === 'crossing' || t.cycleway === 'crossing' };
   const best = (...keys) => Math.max(NONE, ...keys.map((k) => LEVEL[t[k]] ?? NONE));
@@ -35,6 +36,8 @@ export function comfort(type, bike) {
   return type === 7 ? 'walk' : 'calm';
 }
 
+const read = (folder, name) => { const f = join(folder, `${name}.json.gz`); return existsSync(f) ? JSON.parse(gunzipSync(readFileSync(f))) : null; };
+
 const CELL = 64; // units, about 26 m
 export function makeStreets(folder) {
   const tiles = new Map();
@@ -42,8 +45,7 @@ export function makeStreets(folder) {
     const key = `${x}_${y}`;
     if (tiles.has(key)) return tiles.get(key);
     const cells = new Map();
-    const read = (name) => { const f = join(folder, `${name}.json.gz`); return existsSync(f) ? JSON.parse(gunzipSync(readFileSync(f))) : null; };
-    for (const [type, forward, back, paved, , ...steps] of [...(read(key)?.roads ?? []), ...(read(`${key}.extra`) ?? [])]) {
+    for (const [type, forward, back, paved, , ...steps] of [...(read(folder, key)?.roads ?? []), ...(read(folder, `${key}.extra`) ?? [])]) {
       if (type === 9) continue;
       let px = x * UNITS + steps[0], py = y * UNITS + steps[1];
       for (let i = 2; i < steps.length; i += 2) {
@@ -123,5 +125,7 @@ export function makeStreets(folder) {
     }
     return { runs, matched: total ? matched / total : 1 };
   }
-  return { describe, toStreet };
+  // Named trails with a spot every few hundred feet, from build-map.mjs.
+  let trails;
+  return { describe, toStreet, trails: () => (trails ??= read(folder, 'trails') ?? []) };
 }

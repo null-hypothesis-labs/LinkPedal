@@ -150,6 +150,16 @@ function sea(lines) {
   return { rings, islands };
 }
 
+const trails = new Map(); // name → its metres, and a spot about every 200 metres
+function addTrail(name, line) {
+  if (!trails.has(name)) trails.set(name, { name, metres: 0, spots: [] });
+  const trail = trails.get(name), far = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 111320);
+  line.forEach((p, i) => {
+    if (i) trail.metres += far(line[i - 1], p);
+    if (trail.spots.every((s) => far(s, p) > 200)) trail.spots.push(p);
+  });
+}
+
 const tmp = await mkdtemp(join(tmpdir(), 'linkpedal-'));
 const shore = [];
 let blocks = 0;
@@ -160,6 +170,7 @@ try {
       if (!g) return;
       const lines = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiPolygon' ? geometry.coordinates.map((p) => p[0]) : [];
       for (const line of lines) {
+        if (g.type === 6 && t.name && !g.hidden && g.paved) addTrail(t.name, line);
         const points = line.map(units);
         blocks++;
         for (const [x, y] of touching(span(points))) {
@@ -197,5 +208,6 @@ for (const [key, { water, park, roads, extra, names }] of tiles) {
   await save(key, { water, park, roads, names });
   await save(`${key}.extra`, extra);
 }
+await save('trails', [...trails.values()].filter((t) => t.metres > 800).map(({ name, spots }) => ({ name, spots: spots.map(([lon, lat]) => [+lat.toFixed(5), +lon.toFixed(5)]) })));
 await save('far', { origin: [Math.round(X0), Math.round(Y0)], ...far });
 console.log(`${blocks} streets and paths in ${tiles.size} tiles, ${Math.round(bytes / 1e6)} MB; ${rings.length} sea areas, ${islands.length} islands`);

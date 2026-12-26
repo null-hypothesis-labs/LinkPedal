@@ -1,7 +1,8 @@
 // One request in, one recommended plan out.
 import { choose, worthBoarding, felt, BALANCED, EBIKE, LIME } from './choose.mjs';
 import { CITY, LON_M } from './city.mjs';
-import { gentler, easierRides } from './gentle.mjs';
+import { gentler, straighter, easierRides } from './gentle.mjs';
+import { alongTrail } from './trail.mjs';
 import { bestStops } from './stops.mjs';
 import { brokenStations } from './elevators.mjs';
 import { usefulLimes, minutesOf, LONGEST_WALK } from './walks.mjs';
@@ -25,6 +26,7 @@ const WHY_NONE = {
 
 // when: { mode: 'now' | 'depart' | 'arrive', at: epochMs }
 // bike: 'bike' | 'ebike' | 'lime'. transit: any of 'train', 'bus', 'boat'; empty means riding only. transfers: the most allowed, or Infinity.
+const AT_DOOR = 90, WALK_M = 80; // metres from the door to a rack that counts as there, and metres walked in a minute
 export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'], transfers = Infinity }, { otp, feedTimes, streets, racks, elevators }, now = Date.now()) {
   if (!inArea(from) || !inArea(to)) return { problem: `This planner covers ${CITY.name} and nearby cities only. One end of this trip is outside that area.` };
   if (apartM(from, to) < 100) return { problem: 'You’re already there. The start and end are less than 100 yards apart.' };
@@ -34,6 +36,16 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
 
   const arriveBy = when.mode === 'arrive';
   const at = when.mode === 'now' ? now : when.at;
+  // Your own bike ends at the street by a rack. The street closest to the middle of a big building can be a foot path behind it.
+  const spots = bike === 'lime' ? [] : racks?.(door) ?? [], byDoor = spots.filter((r) => r.metres <= AT_DOOR);
+  if (byDoor.length) {
+    const ends = await Promise.all(byDoor.map(async (rack) => {
+      const end = streets.toStreet(rack), { option } = apartM(end, rack) > AT_DOOR ? { option: null } : await otp.ride({ from, to: end, at, bike }).catch(() => ({ option: null }));
+      return option && { rack, end, minutes: option.minutes + (apartM(end, rack) + rack.metres) / WALK_M };
+    }));
+    const [best] = ends.filter(Boolean).sort((a, b) => a.minutes - b.minutes);
+    if (best) { to = best.end; spots.sort((a, b) => (b === best.rack) - (a === best.rack)); }
+  }
   const [feeds, broken] = await Promise.all([feedTimes(now), elevators?.(now) ?? []]);
   // With a Lime, long walks aren't offered.
   const usable = (o) => (bike !== 'lime' || o.legs.every((l) => l.kind !== 'walk' || l.minutes <= LONGEST_WALK)) && (arriveBy ? o.arriveAt <= at : o.leaveAt >= at);
@@ -44,6 +56,14 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   };
   const weights = { bike: BALANCED, ebike: EBIKE, lime: LIME }[bike];
   // Riding all the way comes first: it's quick to work out, and on a close trip it can settle the answer.
+  const straight = (o) => o && straighter(o, { from, to, at, bike }, { otp, streets }).catch((e) => { console.error('Couldn’t look for a straighter ride:', e.message); return o; });
+  // The direct ride, a less steep one and one along a trail. Your own bike's direct ride never came out straighter on 40 trips, so that isn't looked for.
+  const ways = async (ride) => {
+    const eased = bike === 'bike' ? gentler(ride, { from, to, at }, { otp, streets }).then(async (r) => ({ ...r, gentle: await straight(r.gentle) })) : straight(ride).then((o) => ({ ride: o, gentle: null }));
+    const [first, way] = await Promise.all([eased, settled(ride, weights) ? { ride, trail: null }
+      : alongTrail(ride, eased.then((r) => r.gentle, () => null), { from, to, at, bike }, { otp, streets }).catch((e) => { console.error('Couldn’t look for trails:', e.message); return { ride, trail: null }; })]);
+    return { ...first, ride: way.ride !== ride && way.ride.minutes < first.ride.minutes ? way.ride : first.ride, trail: way.trail };
+  };
   const look = async () => {
     let { option: ride } = await otp.ride({ from, to, at, bike });
     const limeless = !ride;
@@ -56,7 +76,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
     }
     return Promise.all([
       // A motor makes light of a steep block, so only a plain bike gets a second way around it.
-      bike === 'bike' && ride ? gentler(ride, { from, to, at }, { otp, streets }) : { ride, gentle: null, limeless },
+      ride && bike !== 'lime' ? ways(ride) : { ride, gentle: null, limeless },
       settled(ride, weights) ? { options: [], errors: [] } : search(60, 15),
     ]);
   };
@@ -86,7 +106,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   // The same bus with a Lime at the end and with a walk at the end are two trips.
   const same = (o) => o.legs.map((l) => l.id ?? `${l.lime ?? l.kind} ${l.minutes.toFixed(1)}`).join();
   const once = (list) => [...new Map(list.map((o) => [same(o), clock(o)])).values()];
-  const { ride: whole, gentle } = ridden;
+  const { ride: whole, gentle, trail = null } = ridden;
   let options = once(found.options);
   if (bike === 'lime') {
     options = once((await usefulLimes(options, { from, to, at }, otp)).filter(usable));
@@ -94,7 +114,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
     const onFoot = apartM(from, to) < 3000 && options.some((o) => !o.rideMin) ? await otp.walk({ from, to, at }) : null;
     if (onFoot) options = options.filter((o) => o.rideMin || o.minutes < minutesOf(onFoot));
   }
-  for (const o of [whole, gentle]) {
+  for (const o of [whole, gentle, trail]) {
     if (!o) continue;
     o.leaveAt = arriveBy ? at - o.minutes * 60000 : at;
     o.arriveAt = o.leaveAt + o.minutes * 60000;
@@ -126,16 +146,16 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   for (const o of [best, ...others]) if (o?.nextAbout) o.next ??= o.nextAbout;
   if (!best && bike === 'lime') return { problem: NO_LIME };
   if (!best) return { problem: WHY_NONE[found.errors[0]] ?? 'We couldn’t find a way to make this trip.' };
-  for (const o of [best, ...others, whole, gentle]) if (o) o.effort = felt(o, weights); // the page lists the ways from best to worst
+  for (const o of [best, ...others, whole, gentle, trail]) if (o) o.effort = felt(o, weights); // the page lists the ways from best to worst
   // Grade every block of the rides we show: bike lane, quiet street, busy road, paved or not.
-  for (const o of new Set([best, ...others, whole, gentle].filter(Boolean))) {
+  for (const o of new Set([best, ...others, whole, gentle, trail].filter(Boolean))) {
     for (const l of o.legs) if (l.kind === 'bike') l.streets = streets.describe(l.points).runs;
   }
-  const kept = [best, ...others, whole, gentle].filter(Boolean);
+  const kept = [best, ...others, whole, gentle, trail].filter(Boolean);
   if (bike !== 'lime') for (const o of kept) o.elevators = brokenStations(o, broken, now); // a Lime is left outside
   const lime = bike !== 'lime' ? null : !kept.some((o) => o.legs.some((l) => l.lime)) ? (whole && !ridden.limeless ? 'Walking is about as quick as a Lime here.' : NO_LIME) : when.mode === 'now' ? null : 'Limes move around. This uses where they are now.';
   return {
-    best, others, ride: whole, gentle, bestIsRide: best === whole, plannedAt: now, racks: bike === 'lime' ? [] : racks?.(door) ?? [],
+    best, others, ride: whole, gentle, trail, bestIsRide: best === whole, plannedAt: now, racks: spots,
     note: lime ?? (!transit.length ? null : settled(whole, weights) ? null : found.options.length || close ? (best === whole && !others.length ? `No ${WORDS(transit)} helps on this trip.` : null) : WHY_NONE[found.errors[0]] ?? `No ${WORDS(transit)} fits this trip in the next 5 hours${transfers ? '' : ' without a transfer'}.`),
   };
 }

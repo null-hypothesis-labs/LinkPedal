@@ -5,10 +5,11 @@
 #   The engine never takes a bike on one, so they count as stairs.
 # - joins.opl adds what is missing at two stations. Rockridge: the elevator from College Avenue to the platform, placed by BART's own
 #   description, so it is approximate. Montgomery Street: the hall between the street elevator and the platform elevator.
+# - It counts one light at each junction, see one-light.sh.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 opened="$2.opened.pbf"
-osmium cat --no-progress "$1" -f opl | awk '
+"$here/../one-light.sh" "$1" | awk '
   /access=permit/ && (/highway=elevator/ || /indoor=yes/ || /railway=platform/ || /railway=subway_entrance/) { gsub(/access=permit/, "access=yes") }
   /highway=steps/ { gsub(/conveying=/, "was_conveying=") }
   { print }' | osmium cat --no-progress -F opl - -o "$opened" --overwrite

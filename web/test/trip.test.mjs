@@ -13,7 +13,8 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { outages, brokenStations, makeElevators } from '../lib/elevators.mjs';
-import { gentler, easierRides, steepness, goneOver } from '../lib/gentle.mjs';
+import { gentler, straighter, loops, easierRides, steepness, goneOver } from '../lib/gentle.mjs';
+import { alongTrail, trailsInReach } from '../lib/trail.mjs';
 import { bestStops } from '../lib/stops.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
 import { along, nextTurn, begin, advance, guide } from '../public/follow.js';
@@ -626,6 +627,50 @@ test('a ride with a wall gets a second way, unless it’s much longer, much busi
   assert.deepEqual(await ask(flat, way(41, 1)), { ride: flat, gentle: null }, 'no wall, no second way');
 });
 
+// Goes east, then around a block to the north, and on east. Or straight on.
+const M = 1 / 111320, E = M / Math.cos((47.6 * Math.PI) / 180);
+const streetLine = (...corners) => corners.flatMap(([x, y], i) => {
+  const [px, py] = corners[i - 1] ?? [x, y], n = Math.max(1, Math.round(Math.hypot(x - px, y - py) / 20));
+  return Array.from({ length: n }, (_, k) => [47.6 + (py + ((y - py) * (k + 1)) / n) * M, -122.35 + (px + ((x - px) * (k + 1)) / n) * E]);
+});
+
+test('a ride that goes around the block goes straight on, unless that is a long way on a busy street', async () => {
+  const round = streetLine([0, 0], [500, 0], [500, 300], [800, 300], [800, 0], [1300, 0]), direct = streetLine([0, 0], [1300, 0]);
+  const found = loops(round);
+  assert.ok(found.length >= 1 && found.length <= 3);
+  assert.deepEqual(loops(direct), []);
+  assert.deepEqual(loops(streetLine([0, 0], [600, 0], [600, 600])), [], 'turning one corner isn’t going around');
+  const ride = (minutes, points, more = {}) => ({ minutes, climbFt: 50, legs: [{ kind: 'bike', points, steep: { top: 4, feet: 0, parts: [] } }], ...more });
+  const ask = (other, busy = 0.1) => straighter(ride(10, round, { gentle: true }), { from: {}, to: {}, at: T }, {
+    otp: { ridesVia: async () => [other] }, streets: { describe: (points) => ({ runs: points === direct ? [{ kind: 'busy', miles: busy }] : [] }) } });
+  const straight = await ask(ride(8, direct));
+  assert.deepEqual([straight.minutes, straight.gentle], [8, true], 'and it is still the less steep one');
+  assert.equal((await ask(ride(8, direct), 0.5)).minutes, 10, 'half a mile on a busy street');
+  assert.equal((await ask(ride(9.8, direct))).minutes, 10, 'saves next to nothing');
+  assert.equal((await ask(ride(8, direct, { climbFt: 90 }))).minutes, 10, 'climbs more');
+});
+
+test('a trail gets its own line when it adds half a mile away from cars for a few minutes', async () => {
+  const from = { lat: 47.6, lon: -122.35 }, to = { lat: 47.6, lon: -122.31 }, points = streetLine([0, 0], [3000, 0]), trailPoints = streetLine([0, 0], [1500, 200], [3000, 0]);
+  const trails = [{ name: 'Lake Trail', spots: Array.from({ length: 12 }, (_, i) => [47.602, -122.345 + i * 0.002]) }, { name: 'Far Trail', spots: [[47.7, -122.35], [47.7, -122.33]] }];
+  assert.deepEqual(trailsInReach(trails, { from, to }, 4000).map((t) => [t.name, t.spots.length]), [['Lake Trail', 12]]);
+  const ride = (minutes, line, climbFt = 50) => ({ minutes, climbFt, legs: [{ kind: 'bike', miles: 2, points: line, steep: { top: 3, feet: 0, parts: [] } }] });
+  const direct = ride(14, points), ask = (other, path = 1.5, gentle = null) => alongTrail(direct, gentle, { from, to, at: T, bike: 'bike' }, {
+    otp: { rideVia: async () => other }, streets: { trails: () => trails, toStreet: (p) => p, describe: (l) => ({ runs: l === trailPoints ? [{ kind: 'path', miles: path }] : [{ kind: 'busy', miles: 1 }] }) } });
+  const { ride: same, trail } = await ask(ride(18, trailPoints));
+  assert.deepEqual([same, trail.trail, trail.minutes], [direct, 'Lake Trail', 18]);
+  assert.equal((await ask(ride(18, trailPoints), 0.3)).trail, null, 'hardly any trail');
+  // Only one spot, between the ones tried first, leads onto the trail.
+  const spot = { lat: 47.602, lon: -122.3295 }, many = [{ name: 'Lake Trail', spots: Array.from({ length: 41 }, (_, i) => [47.602, -122.35 + i * 0.001]) }];
+  const hidden = await alongTrail(direct, null, { from, to, at: T, bike: 'bike' }, { otp: { rideVia: async ({ stops }) => ride(Math.abs(stops[1].lon - spot.lon) < 0.0016 ? 18 : 18.6 + 200 * Math.abs(stops[1].lon - spot.lon), Math.abs(stops[1].lon - spot.lon) < 0.0016 ? trailPoints : points) },
+    streets: { trails: () => many, toStreet: (p) => p, describe: (l) => ({ runs: l === trailPoints ? [{ kind: 'path', miles: 1.5 }] : [{ kind: 'quiet', miles: 2 }] }) } });
+  assert.equal(hidden.trail?.minutes, 18, 'looks closer around the best ones');
+  assert.equal((await ask(ride(30, trailPoints))).trail, null, 'much longer');
+  assert.equal((await ask(ride(18, trailPoints, 300))).trail, null, 'a big hill');
+  assert.equal((await ask(ride(18, trailPoints), 1.5, ride(17, trailPoints))).trail, null, 'the less steep ride takes the trail already');
+  assert.equal((await ask(ride(13, trailPoints))).ride.minutes, 13, 'quicker, so it takes the ride’s place');
+});
+
 test('two rides through a street to the side become one, with no turn where they meet', () => {
   const part = (street, from) => ({ mode: 'bicycle', duration: 300, distance: 1000, pointsOnLink: { points: '_p~iF~ps|U_ulLnnqC' }, elevationProfile: [{ distance: 0, elevation: from }, { distance: 1000, elevation: from + 10 }], steps: [{ streetName: street, relativeDirection: 'depart', distance: 1000 }], toPlace: { name: street } });
   const one = oneRide([part('Pine Street', 0), part('Bell Street', 10)]);
@@ -688,6 +733,19 @@ test('a close, flat trip is answered without looking for a bus, a longer or hill
   assert.equal(await searches(6, 150), 1, 'a bus could save the climb');
   assert.equal(await searches(12), 1, 'only the next hour');
   assert.equal(await searches(30), 2, 'then the next five');
+});
+
+test('your own bike ends at a rack by the door, not behind the building', async () => {
+  const front = { lat: 47.6402, lon: -122.3, metres: 40, spots: 4 }, back = { lat: 47.6398, lon: -122.3, metres: 20, spots: 4 }, far = { lat: 47.642, lon: -122.3, metres: 220, spots: 40 };
+  const asked = [], found = findable({ ride: ({ to }) => { asked.push(to.lat); return allTheWay(to.lat === back.lat ? 24 : 20); } });
+  const go = (racks, bike = 'bike') => plan({ ...ends, bike }, { ...found, streets: { ...found.streets, toStreet: (p) => p }, racks: () => racks }, T);
+  const r = await go([back, front, far]);
+  assert.equal(asked.at(-1), front.lat);
+  assert.equal(r.racks[0], front, 'and that rack comes first');
+  assert.ok(!asked.includes(far.lat), 'too far to be the door’s');
+  asked.length = 0;
+  await go([]);
+  assert.deepEqual([...new Set(asked)], [ends.to.lat], 'no rack: the street by the door');
 });
 
 test('with no Lime around, a close trip is a walk instead of no answer', async () => {
