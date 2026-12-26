@@ -42,7 +42,7 @@ struct Home: View {
             Button(action: connect) {
                 Text("Connect").font(.custom("AvenirNext-Bold", size: 19)).frame(maxWidth: .infinity, minHeight: 56)
             }
-            .foregroundStyle(.white).background(Color(red: 0.824, green: 0.247, blue: 0.102), in: RoundedRectangle(cornerRadius: 14))
+            .foregroundStyle(.white).background(Color(red: 0.839, green: 0.255, blue: 0.102), in: RoundedRectangle(cornerRadius: 14))
             .disabled(Server.url(from: typed) == nil)
         }
         .padding(20)

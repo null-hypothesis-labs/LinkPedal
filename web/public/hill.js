@@ -91,6 +91,6 @@ export function hillChart(option, skipped, width) {
   out.push(svg('line', { x1: 0, x2: width, y1: base, y2: base, stroke: '#c4c8ce', 'stroke-width': 1 }));
   const hatch = (id, color) => svg('pattern', { id, width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, svg('rect', { width: 6, height: 6, fill: '#fff' }), svg('line', { x1: 0, x2: 0, y1: 0, y2: 6, stroke: color, 'stroke-width': 1.8 }));
   return svg('svg', { viewBox: `0 0 ${width} ${H}`, class: 'hill', role: 'img', 'aria-label': 'Hills along the trip. The numbers are written above.' },
-    svg('defs', {}, hatch('hatch', '#d3d6da'), hatch('hatch-up', '#e14a20')),
+    svg('defs', {}, hatch('hatch', '#d3d6da'), hatch('hatch-up', '#d6411a')),
     ...out.filter(Boolean));
 }

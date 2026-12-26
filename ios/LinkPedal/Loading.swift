@@ -52,7 +52,7 @@ struct Loading: View {
         .accessibilityLabel("Opening GLYDE Link")
     }
 
-    private static let ink = Color(red: 0.043, green: 0.043, blue: 0.047), orange = Color(red: 0.882, green: 0.290, blue: 0.125)
+    private static let ink = Color(red: 0.043, green: 0.043, blue: 0.047), orange = Color(red: 0.839, green: 0.255, blue: 0.102)
     private static func line(_ width: Double) -> StrokeStyle { StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
 
     /// Low, rolling hills that start out flat, as the page does.

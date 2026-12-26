@@ -2,7 +2,7 @@
    Blue is your riding. Red is a busy road. */
 :root {
   color-scheme: light;
-  --paper: #fff; --ink: #0b0b0c; --brand: #0f3d2e; --accent: #d23f1a; --box: #f1f2f4; --round: 14px; --ride: #0b7a3e; --link: #1040d8; --busy: #e1001f; --quiet: #5d6168; --rule: #e3e5e8;
+  --paper: #fff; --ink: #0b0b0c; --accent: #d6411a; --box: #f1f2f4; --round: 14px; --ride: #0b7a3e; --link: #1040d8; --busy: #e1001f; --quiet: #5d6168; --rule: #e3e5e8;
   --number: "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif-condensed, sans-serif;
   --text: "Avenir Next", Avenir, "Segoe UI", Roboto, sans-serif;
 }
@@ -43,11 +43,11 @@ button, select, summary { cursor: pointer; }
 .home.typing form { padding-top: calc(16px + env(safe-area-inset-top)); }
 #home h1 { padding: calc(24px + env(safe-area-inset-top)) 20px 12px; line-height: 0; }
 #home h1 svg { height: 56px; fill: var(--ink); }
-#home h1 .mark { fill: var(--brand); }
+#home h1 .mark { fill: var(--accent); }
 #scene { display: block; flex: 1 1 0; width: 100%; min-height: 110px; max-height: 330px; margin-top: auto; overflow: hidden; fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 #scene .solid { fill: var(--ink); }
 #scene .bus { transform: translate(-150px, 230px); }
-#scene .rider { transform: translate(200px, 230px) scale(.8); stroke: #e14a20; stroke-width: 5.4; }
+#scene .rider { transform: translate(200px, 230px) scale(.8); stroke: var(--accent); stroke-width: 5.4; }
 #scene .halo { stroke: #fff; stroke-width: 13; }
 #scene .spokes { stroke-width: 2; }
 #scene .back { transform-origin: -52.5px -26px; }
