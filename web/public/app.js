@@ -76,7 +76,7 @@ function picker(id) {
   function show(found, mark) {
     const from = nearTo(), far = new Map(from && found.map((p) => [p, milesApart(from, p)]));
     places = from ? [...found].sort((a, b) => far.get(a) - far.get(b)) : found;
-    list.replaceChildren(...places.map((p, i) => el('li', { role: 'option', id: `${id}-${i}`, 'aria-selected': 'false', onpointerdown: (e) => e.preventDefault(), onclick: () => pick(p) },
+    list.replaceChildren(...places.map((p, i) => el('li', { role: 'option', id: `${id}-${i}`, 'aria-selected': 'false', onclick: () => pick(p) },
       el('b', {}, p.name), from && el('em', {}, distance(far.get(p))), el('span', {}, !p.detail ? p.kind : !/^\d/.test(p.detail) && places.some((q) => q !== p && q.name === p.name) ? `${p.kind}, ${p.detail}` : p.detail))));
     list.hidden = !places.length;
     input.setAttribute('aria-expanded', String(places.length > 0));
@@ -96,6 +96,7 @@ function picker(id) {
   }
   input.addEventListener('input', () => { chosen[id] = null; highlight(-1); clearTimeout(timer); timer = setTimeout(find, 120); });
   input.addEventListener('focus', () => { input.select(); if (!input.value) show(recent(), false); whereAmI(); });
+  list.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the typing going, or an iPhone closes the list before the tap lands
   input.addEventListener('blur', () => { close(); if (onResults() && !chosen[id]) set(trip[id]); }); // left half typed: put the trip's place back
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !chosen[id] && input.value.trim() && active < 0) { e.preventDefault(); clearTimeout(timer); find(null, true); return; } // Enter always searches
