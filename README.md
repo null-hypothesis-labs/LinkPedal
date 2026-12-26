@@ -96,11 +96,13 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 
 ## Putting it on a server
 
-`deploy/send.sh` puts the Seattle app on an Ubuntu 24.04 server, or updates it there. Build everything on this computer first. The server needs 4 GB of memory, ports 80 and 443 open, and a domain that points at it. Oracle's free ARM server is big enough. It also locks the server down: only keys can sign in, and security updates install themselves (`deploy/lock.sh`).
+`deploy/send.sh` puts the Seattle app on an Ubuntu 24.04 server, or updates it there. Build everything on this computer first. The server needs 4 GB of memory, ports 80 and 443 open, and a domain that points at it. Tried on a server with 2 ARM cores and 4 GB: it gives the same trips as a Mac, in about 5 seconds each instead of 2, and it can't keep up with 4 people asking at the same moment yet. It also locks the server down: only keys can sign in, and security updates install themselves (`deploy/lock.sh`).
 
 ```bash
 deploy/send.sh ubuntu@203.0.113.5 example.com
 ```
+
+Leave the domain out to try it privately first: the server runs the app, but only you can open it, over your own ssh connection (see the top of `deploy/send.sh`).
 
 It installs Java, Node and [Caddy](https://caddyserver.com/), which gets the https certificate. The phone only shares its location over https. The trip engine can't be reached from outside, and no visits are logged.
 

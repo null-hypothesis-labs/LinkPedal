@@ -1,20 +1,23 @@
 #!/bin/bash
 # Runs on the server, as root. deploy/send.sh starts it. Safe to run again.
 set -euo pipefail
-domain="$1" node=v24.24.0
+domain="${1:-}" node=v24.24.0
 export DEBIAN_FRONTEND=noninteractive
 case "$(uname -m)" in aarch64) cpu=arm64 ;; x86_64) cpu=x64 ;; *) echo "Unknown processor: $(uname -m)"; exit 1 ;; esac
 
 bash /opt/glyde/deploy/lock.sh
 apt-get update -q
-apt-get install -yq openjdk-25-jre-headless curl xz-utils gnupg debian-keyring debian-archive-keyring apt-transport-https
-if [ ! -e /etc/apt/sources.list.d/caddy-stable.list ]; then # from caddyserver.com/docs/install
-  curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-  curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o /etc/apt/sources.list.d/caddy-stable.list
-  chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
-  apt-get update -q
+apt-get install -yq openjdk-25-jre-headless curl xz-utils
+if [ -n "$domain" ]; then # Caddy is what answers the outside
+  if [ ! -e /etc/apt/sources.list.d/caddy-stable.list ]; then # from caddyserver.com/docs/install
+    apt-get install -yq gnupg debian-keyring debian-archive-keyring apt-transport-https
+    curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+    curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt -o /etc/apt/sources.list.d/caddy-stable.list
+    chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
+    apt-get update -q
+  fi
+  apt-get install -yq caddy
 fi
-apt-get install -yq caddy
 
 if [ "$(/opt/node/bin/node --version 2>/dev/null)" != "$node" ]; then
   tmp="$(mktemp -d)"; cd "$tmp"
@@ -29,8 +32,10 @@ fi
 id glyde >/dev/null 2>&1 || useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin glyde
 install -d -o glyde -g glyde /opt/glyde/engine/lime
 cp /opt/glyde/deploy/glyde-engine.service /opt/glyde/deploy/glyde-web.service /etc/systemd/system/
-sed "s/DOMAIN/$domain/" /opt/glyde/deploy/Caddyfile > /etc/caddy/Caddyfile
-caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+if [ -n "$domain" ]; then
+  sed "s/DOMAIN/$domain/" /opt/glyde/deploy/Caddyfile > /etc/caddy/Caddyfile
+  caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+fi
 
 # Oracle's Ubuntu keeps every port but SSH closed on the server itself. Its docs say to leave its own rules alone and not to use ufw.
 if iptables -S INPUT | grep REJECT >/dev/null; then
@@ -41,15 +46,15 @@ if iptables -S INPUT | grep REJECT >/dev/null; then
 fi
 
 systemctl daemon-reload
-systemctl enable -q glyde-engine glyde-web caddy
+systemctl enable -q glyde-engine glyde-web
 systemctl restart glyde-web glyde-engine
-systemctl reload-or-restart caddy
+if [ -n "$domain" ]; then systemctl enable -q caddy; systemctl reload-or-restart caddy; fi
 
 echo "Waiting for the trip engine to start"
 trip='{"from":{"lat":47.6456,"lon":-122.3344},"to":{"lat":47.6097,"lon":-122.3422}}'
 for _ in $(seq 60); do
   if curl -fsS -m 20 -H 'Content-Type: application/json' -d "$trip" http://127.0.0.1:3000/api/plan 2>/dev/null | grep '"minutes"' >/dev/null; then
-    echo "GLYDE Link is running at https://$domain/"; exit 0
+    echo "GLYDE Link is running${domain:+ at https://$domain/}"; exit 0
   fi
   sleep 3
 done
