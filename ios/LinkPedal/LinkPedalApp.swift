@@ -11,6 +11,8 @@ struct LinkPedalApp: App {
 struct Home: View {
     @AppStorage(Server.key) private var address = Server.standard
     @State private var failed = false
+    @State private var ready = false
+    @State private var drawn = false // starting the web view holds up the screen, so the bike is drawn first
     @State private var typed = ""
     @State private var attempt = 0
 
@@ -18,11 +20,13 @@ struct Home: View {
         ZStack {
             Color.white.ignoresSafeArea()
             if let url = Server.url(from: address), !failed {
-                Page(url: url, failed: $failed).id("\(address) \(attempt)").ignoresSafeArea()
+                if drawn { Page(url: url, failed: $failed, ready: $ready).id("\(address) \(attempt)").ignoresSafeArea() }
+                if !ready { Loading().transition(.opacity).task { try? await Task.sleep(for: .milliseconds(60)); drawn = true } }
             } else {
                 findServer
             }
         }
+        .animation(.easeOut(duration: 0.3), value: ready)
         .preferredColorScheme(.light)
     }
 
@@ -49,6 +53,7 @@ struct Home: View {
         guard Server.url(from: typed) != nil else { return }
         address = typed
         failed = false
+        ready = false
         attempt += 1
     }
 }
@@ -56,6 +61,7 @@ struct Home: View {
 struct Page: UIViewRepresentable {
     let url: URL
     @Binding var failed: Bool
+    @Binding var ready: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -96,6 +102,10 @@ struct Page: UIViewRepresentable {
             decisionHandler(.cancel)
         }
         func webView(_ web: WKWebView, didCommit navigation: WKNavigation!) { bridge.reset() }
+        func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
+            // Loaded isn't the same as on screen. The second frame is.
+            web.callAsyncJavaScript("await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))", in: nil, in: .page) { [page] _ in page.ready = true }
+        }
         func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             if (error as? URLError)?.code != .cancelled { page.failed = true }
         }
