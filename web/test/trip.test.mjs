@@ -192,6 +192,26 @@ test('climb counts only uphill and skips missing heights', () => {
   assert.equal(climbFeet(null), 0);
 });
 
+test('small bumps in the height map are no climb and cost no time', () => {
+  const flat = Array.from({ length: 40 }, (_, i) => ({ elevation: 5 + (i % 2) }));
+  assert.equal(climbFeet(flat), 0);
+  assert.equal(Math.round(climbFeet(flat, 0)), 66);
+  assert.equal(Math.round(climbFeet([5, 6, 5.5, 9, 8.5, 12, 4].map((elevation) => ({ elevation })))), 23, 'a dip on the way up doesn’t split the climb');
+  assert.equal(rideMinutes(50, 7, 0, 'bike', 100).toFixed(1), '45.4');
+});
+
+test('a ride is asked for both ways by day, and the quicker one is kept', async () => {
+  let asked;
+  const trip = (duration) => ({ routingErrors: [], tripPatterns: [{ legs: [{ mode: 'bicycle', duration, distance: 2000, steps: [], fromPlace: { name: 'a' }, toPlace: { name: 'b' }, pointsOnLink: { points: '' }, expectedStartTime: '2026-12-28T18:00:00Z', expectedEndTime: '2026-12-28T18:20:00Z' }] }] });
+  const otp = makeOtp('x', { fetcher: async (_, { body }) => { asked = JSON.parse(body).query; return { json: async () => ({ data: { way0: trip(1200), way1: trip(600) } }) }; } });
+  const place = { lat: 47.6, lon: -122.3 };
+  const { option: ride } = await otp.ride({ from: place, to: place, at: Date.parse('2026-12-28T18:00:00Z'), bike: 'bike' });
+  assert.equal(ride.minutes, 10);
+  assert.match(asked, /way0:trip.*bikeSpeed:4\.47.*way1:trip.*bikePreferences/s);
+  await otp.ride({ from: place, to: place, at: Date.parse('2026-12-29T06:00:00Z'), bike: 'bike' });
+  assert.doesNotMatch(asked, /way1/, 'at night there is only one way to ask');
+});
+
 test('search understands street words, station names and the nearest branch', () => {
   const search = makeSearch([
     'U District\tBrooklyn Ave\tStation\t47.660\t-122.314\t9\t', 'U District Station Bakery\t\tCafe\t47.660\t-122.314\t4\t',
@@ -229,6 +249,8 @@ test('streets are graded by the space a bike gets, in the direction of travel', 
   assert.equal(kind({ highway: 'footway' }), 'walk');
   assert.equal(grade({ highway: 'path', bicycle: 'yes', surface: 'fine_gravel' }).paved, 0);
   assert.equal(grade({ highway: 'residential' }).paved, 1);
+  assert.equal(kind({ highway: 'footway', footway: 'sidewalk', bicycle: 'designated' }), 'path'); // the Fremont Bridge
+  assert.equal(kind({ highway: 'footway', footway: 'sidewalk', bicycle: 'yes' }), 'walk');
   assert.equal(kind({ highway: 'footway', bicycle: 'yes' }), 'path');
   assert.equal(kind({ highway: 'footway', bicycle: 'yes', opened: 'yes' }), 'walk', 'opened for the engine, but still a foot path');
 });

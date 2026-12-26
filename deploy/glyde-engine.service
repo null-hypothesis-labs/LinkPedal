@@ -1,0 +1,20 @@
+[Unit]
+Description=GLYDE Link trip engine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=JAVA=/usr/bin/java HEAP=3G
+ExecStart=/opt/glyde/engine/start.sh
+SuccessExitStatus=143
+ReadWritePaths=/opt/glyde/engine/lime
+User=glyde
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

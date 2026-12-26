@@ -18,7 +18,7 @@ export function grade(t) {
   if (type === undefined || t.area === 'yes' && type !== 7) return null;
   // Paths that engine/seattle/open-paths.sh opened are all paved, whatever it wrote as their surface, and stay foot paths here.
   const paved = t.surface && !t.opened && LOOSE.test(t.surface) ? 0 : 1;
-  const forBikes = type === 6 || (type === 7 && !t.opened && /designated|yes/.test(t.bicycle ?? '') && t.footway !== 'sidewalk');
+  const forBikes = type === 6 || (type === 7 && !t.opened && (t.bicycle === 'designated' || (t.bicycle === 'yes' && t.footway !== 'sidewalk'))); // a sidewalk with bike signs, like the Fremont Bridge, is a path too
   if (forBikes) return { type: 6, forward: PROTECTED, back: PROTECTED, paved, hidden: t.footway === 'crossing' || t.cycleway === 'crossing' };
   const best = (...keys) => Math.max(NONE, ...keys.map((k) => LEVEL[t[k]] ?? NONE));
   const oneway = t.oneway === 'yes';
@@ -98,7 +98,7 @@ export function makeStreets(folder) {
             const sx = s[2] - s[0], sy = s[3] - s[1];
             const t = Math.max(0, Math.min(1, ((x - s[0]) * sx + (y - s[1]) * sy) / (sx * sx + sy * sy || 1)));
             const px = s[0] + t * sx, py = s[1] + t * sy;
-            const d = Math.hypot(x - px, y - py) + (s[4] === 5 ? 60 : 0); // rather a real street than a service road
+            const d = Math.hypot(x - px, y - py) + (s[4] === 5 || !s[7] ? 60 : 0); // rather a real street than a service road or a dirt path
             if (d < score) [score, best] = [d, [px, py]];
           }
         }

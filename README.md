@@ -91,6 +91,16 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 - "Start" guides you through the trip while the page is open: the next turn, when to wait, how many stops are left and where to get off, on screen and aloud. In the Link tunnel it goes by the clock. If you leave the route it finds a new way.
 - It follows the changes between riding and transit. A Lime counts as parked once you stop and walk on, not while you're still looking for a spot. Then it points to a station entrance (the elevator, where the agency lists one and you have your own bike), waits with you, counts the stops, says which entrance to leave by, and ends at the bike racks. One button settles what a phone can't tell, like "Parked" or "On board".
 
+## Putting it on a server
+
+`deploy/send.sh` puts the Seattle app on an Ubuntu 24.04 server, or updates it there. Build everything on this computer first. The server needs 4 GB of memory, ports 80 and 443 open, and a domain that points at it. Oracle's free ARM server is big enough.
+
+```bash
+deploy/send.sh ubuntu@203.0.113.5 example.com
+```
+
+It installs Java, Node and [Caddy](https://caddyserver.com/), which gets the https certificate. The phone only shares its location over https. The trip engine can't be reached from outside, and no visits are logged.
+
 ## How a plan is chosen
 - Times are weighed by how they feel: riding and waiting count 1.5 times, and each 100 ft of climbing adds 3 minutes. These are starting values, not tested with riders yet.
 - An e-bike counts riding 1.2 times, a Lime 1.5 times like walking, and both count 100 ft of climbing as half a minute. A hill alone is no reason to board, and nothing over one and three quarter times as long as riding is offered.

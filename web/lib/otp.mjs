@@ -14,10 +14,12 @@ const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
 BIKES.lime = BIKES.ebike;
 // The Ballard Locks let people walk a bike across from 7 am to 9 pm. The engine doesn't know the hours. But it only walks a bike that far
 // when asked the older way, which follows the engine's router-config.json. So near closing time and at night we ask the newer way, and it goes around.
-export function howToRide(bike, at, factors) {
+// The older way can also push a bike half a mile along a sidewalk with a trail beside it. So a ride is asked for both ways, and the quicker one is kept.
+export function howToRide(bike, at, factors, newer = false) {
   const [speed, usual] = BIKES[bike], way = factors ? `triangle,triangleFactors:{${factors}}` : usual, minute = minuteOfDay(at);
-  return minute >= CITY.walkOnly[0] && minute < CITY.walkOnly[1] ? `bikeSpeed:${speed},bicycleOptimisationMethod:${way}` : `bikePreferences:{speed:${speed},optimisationMethod:${way}}`;
+  return !newer && minute >= CITY.walkOnly[0] && minute < CITY.walkOnly[1] ? `bikeSpeed:${speed},bicycleOptimisationMethod:${way}` : `bikePreferences:{speed:${speed},optimisationMethod:${way}}`;
 }
+const bothWays = (bike, at) => [...new Set([howToRide(bike, at), howToRide(bike, at, undefined, true)])];
 // A Lime is picked up on the street and left before boarding. The engine keeps to Lime's no-riding and no-parking areas.
 // Scooters come in as bikes named “scooter”, see engine/start.sh.
 const LIME = 'bike_rental';
@@ -25,8 +27,10 @@ const LIME_REACH = 20; // minutes to or from a stop, by the engine's clock. It o
 // The engine makes hills too slow: it adds about 4.6 minutes for each 100 ft on a bike, and 3 on an e-bike (measured on 68 and 48 rides).
 // Google Maps adds about 1.5 on the same Seattle hills, and a rider at a steady 200 watts needs about 2. So part of it comes off:
 // 2.6 on a bike, 2 on an e-bike. No ride averages over 12 mph.
-const HILLS = { bike: 2.6, ebike: 2, lime: 2 }, FASTEST_MPH = 12;
-export const rideMinutes = (minutes, miles, climbFt, bike = 'bike') => Math.min(minutes, Math.max(minutes - (HILLS[bike] * climbFt) / 100, (miles / FASTEST_MPH) * 60));
+// Bumps in the height map that no road has cost the rider nothing, so all of that time comes off.
+const HILLS = { bike: 2.6, ebike: 2, lime: 2 }, ENGINE_HILLS = { bike: 4.6, ebike: 3, lime: 3 }, FASTEST_MPH = 12;
+export const rideMinutes = (minutes, miles, climbFt, bike = 'bike', bumpsFt = 0) =>
+  Math.min(minutes, Math.max(minutes - (HILLS[bike] * climbFt + ENGINE_HILLS[bike] * bumpsFt) / 100, (miles / FASTEST_MPH) * 60));
 // What riders can switch off, and what each covers. Seattle has no subway; Link is light rail.
 const TRANSIT = { train: ['rail', 'tram', 'metro'], bus: ['bus'], boat: ['water'] };
 const STOPS = 'intermediateEstimatedCalls{expectedArrivalTime quay{name latitude longitude}}';
@@ -92,9 +96,9 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     return { options, errors: Object.values(found)[0].routingErrors.map((e) => e.code) };
   }
   async function ride({ from, to, at, bike }) {
-    const search = (mode) => `${mode}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      ${howToRide(bike, at)},modes:{directMode:${mode}}){routingErrors{code} tripPatterns{legs{${LEG}}}}`;
-    const found = Object.values(await ask(`{${search(bike === 'lime' ? LIME : 'bicycle')}}`));
+    const mode = bike === 'lime' ? LIME : 'bicycle';
+    const found = Object.values(await ask(`{${bothWays(bike, at).map((how, i) => `way${i}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
+      ${how},modes:{directMode:${mode}}){routingErrors{code} tripPatterns{legs{${LEG}}}}`).join(' ')}}`));
     const ways = found.flatMap((t) => t.tripPatterns.slice(0, 1)).map((p) => toOption(p, () => false, bike))
       .filter((o) => bike !== 'lime' || (o.legs.some((l) => l.lime) && onFoot(o) <= LONGEST_WALK)).sort((a, b) => a.minutes - b.minutes);
     return { option: ways[0] ?? null, errors: found[0].routingErrors.map((e) => e.code) };
@@ -136,9 +140,9 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
   }
   // How to cover one end of a trip: by bike or, with a Lime, on one or on foot. One end can be a stop.
   async function ways({ from, to, at, bike }) {
-    const modes = bike === 'lime' ? [LIME, 'foot'] : ['bicycle'];
-    const found = await ask(`{${modes.map((mode) => `${mode}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
-      ${howToRide(bike, at)},modes:{directMode:${mode}}){tripPatterns{legs{${LEG}}}}`).join(' ')}}`);
+    const modes = bike === 'lime' ? [[LIME, howToRide(bike, at)], ['foot', howToRide(bike, at)]] : bothWays(bike, at).map((how) => ['bicycle', how]);
+    const found = await ask(`{${modes.map(([mode, how], i) => `way${i}:trip(from:${point(from)},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
+      ${how},modes:{directMode:${mode}}){tripPatterns{legs{${LEG}}}}`).join(' ')}}`);
     return Object.values(found).flatMap((t) => t.tripPatterns.slice(0, 1)).map((p) => p.legs.map((l) => toLeg(l, () => false, bike)));
   }
   async function refresh(ids, feeds, now) {
@@ -165,14 +169,20 @@ const serviceName = ({ id, transportMode: mode }) => (mode === 'bus' ? 'Bus' : C
 // BART gives each direction a name of its own, “Yellow-S” and “Yellow-N”. Its signs say “Yellow Line”.
 export const lineName = (code) => (code ?? '').replace(/^([A-Z][a-z]+)-[NS]$/, '$1 Line');
 
-export function climbFeet(profile) {
-  let up = 0, last = null;
+// The height map has small bumps that no road has. A rise counts once it adds up to this many feet, so a flat trail stays flat.
+const BUMP_FT = 6;
+export function climbFeet(profile, bump = BUMP_FT) {
+  let up = 0, low = null, high = null;
+  const rise = () => (high - low >= bump ? high - low : 0);
   for (const { elevation } of profile ?? []) {
     if (elevation === null) continue;
-    if (last !== null && elevation > last) up += elevation - last;
-    last = elevation;
+    const ft = elevation * 3.281;
+    if (low === null) low = high = ft;
+    else if (ft > high) high = ft;
+    else if (high - ft >= bump) { up += rise(); low = high = ft; } // down for real, so that rise is over
+    else if (ft < low) { up += rise(); low = high = ft; }
   }
-  return up * 3.281;
+  return up + (low === null ? 0 : rise());
 }
 
 export const dropFeet = (profile) => climbFeet([...(profile ?? [])].reverse());
@@ -192,7 +202,7 @@ function toLeg(l, isLive, bike = 'bike') {
   const riding = l.mode === 'bicycle', miles = l.distance / 1609.34, climbFt = climbFeet(l.elevationProfile);
   return {
     kind: riding ? 'bike' : 'walk', lime: l.rentedBike ? (l.fromPlace.name === 'scooter' ? 'scooter' : 'bike') : undefined, from: l.fromPlace.name, to: l.toPlace.name,
-    minutes: riding ? rideMinutes(minutes, miles, climbFt, bike) : minutes, miles, climbFt, dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
+    minutes: riding ? rideMinutes(minutes, miles, climbFt, bike, climbFeet(l.elevationProfile, 0) - climbFt) : minutes, miles, climbFt, dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
     points, hill: hillLine(l.elevationProfile), steep: riding ? steepness(l.elevationProfile) : undefined,
   };
 }

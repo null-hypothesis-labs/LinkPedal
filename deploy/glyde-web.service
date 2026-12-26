@@ -1,0 +1,19 @@
+[Unit]
+Description=GLYDE Link web page
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=NODE_ENV=production
+WorkingDirectory=/opt/glyde/web
+ExecStart=/opt/node/bin/node server.mjs
+User=glyde
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
