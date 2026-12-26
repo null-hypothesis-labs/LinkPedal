@@ -1,6 +1,6 @@
 import { CITY } from './city.js';
 import { retime, brokenTransfer, parts, itinerary } from './trip.js';
-import { project, metresPerUnit } from './geo.js';
+import { project, metresPerUnit, milesApart } from './geo.js';
 import { el, svg, distance, lineStyle, rideLine, isLane, shortLine, INK } from './dom.js';
 import { begin, advance, guide } from './follow.js';
 import { createMap } from './map.js';
@@ -45,11 +45,15 @@ function remember(place) {
 const chosen = { from: null, to: null };
 const note = (text) => { $('form-note').textContent = text; };
 const onResults = () => !document.body.classList.contains('home');
+let here = null; // where the rider is, once they've allowed it
 const showEnds = () => map.setEnds(chosen.from, chosen.to);
 
 function picker(id) {
   const input = $(id), list = $(`${id}-list`), other = id === 'to' ? 'from' : 'to';
   let places = [], active = -1, asked = 0, timer;
+  const recent = () => saved.read('recent', []).filter((p) => p.name !== chosen[other]?.name || p.detail !== chosen[other].detail);
+  // Distances run from the start of the trip, or from where the rider is. Without either there are none.
+  const nearTo = () => (id === 'to' ? chosen.from ?? here : here ?? chosen.to);
 
   function close() { list.hidden = true; active = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
   function set(place) {
@@ -68,20 +72,22 @@ function picker(id) {
     [...list.children].forEach((li, n) => li.setAttribute('aria-selected', String(n === i)));
     if (i >= 0) input.setAttribute('aria-activedescendant', `${id}-${i}`); else input.removeAttribute('aria-activedescendant');
   }
-  function show(found, first) {
-    places = found;
+  // Nearest first. The best match is the one marked, so Enter takes it wherever it stands.
+  function show(found, mark) {
+    const from = nearTo(), far = new Map(from && found.map((p) => [p, milesApart(from, p)]));
+    places = from ? [...found].sort((a, b) => far.get(a) - far.get(b)) : found;
     list.replaceChildren(...places.map((p, i) => el('li', { role: 'option', id: `${id}-${i}`, 'aria-selected': 'false', onpointerdown: (e) => e.preventDefault(), onclick: () => pick(p) },
-      p.name, el('span', {}, p.detail || p.kind))));
+      el('b', {}, p.name), from && el('em', {}, distance(far.get(p))), el('span', {}, !p.detail ? p.kind : !/^\d/.test(p.detail) && places.some((q) => q !== p && q.name === p.name) ? `${p.kind}, ${p.detail}` : p.detail))));
     list.hidden = !places.length;
     input.setAttribute('aria-expanded', String(places.length > 0));
     active = -1;
-    if (places.length && first) highlight(0);
+    if (places.length && mark) highlight(places.indexOf(found[0]));
   }
   async function find(e, takeFirst) {
     const turn = ++asked, text = input.value.trim();
-    if (text.length < 2) return show(saved.read('recent', []), false);
+    if (text.length < 2) return show(recent(), false);
     try {
-      const found = (await post('/api/search', { text, near: chosen[other] && at(chosen[other]) })).places;
+      const found = (await post('/api/search', { text, near: nearTo() && at(nearTo()) })).places;
       if (turn !== asked) return; // a newer search is on its way
       if (takeFirst && found.length) return pick(found[0]);
       show(found, true);
@@ -89,7 +95,7 @@ function picker(id) {
     } catch (error) { if (turn === asked) note(error.message); }
   }
   input.addEventListener('input', () => { chosen[id] = null; highlight(-1); clearTimeout(timer); timer = setTimeout(find, 120); });
-  input.addEventListener('focus', () => { input.select(); if (!input.value) show(saved.read('recent', []), false); });
+  input.addEventListener('focus', () => { input.select(); if (!input.value) show(recent(), false); whereAmI(); });
   input.addEventListener('blur', () => { close(); if (onResults() && !chosen[id]) set(trip[id]); }); // left half typed: put the trip's place back
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !chosen[id] && input.value.trim() && active < 0) { e.preventDefault(); clearTimeout(timer); find(null, true); return; } // Enter always searches
@@ -119,13 +125,18 @@ function locate() {
   return new Promise((ok, bad) => {
     const no = () => bad(new Error('We couldn’t get your location. Type your start instead.'));
     if (!navigator.geolocation) return no();
-    navigator.geolocation.getCurrentPosition(({ coords }) => ok({ name: 'My location', detail: '', kind: '', lat: coords.latitude, lon: coords.longitude, mine: true }), no, WHERE);
+    navigator.geolocation.getCurrentPosition(({ coords }) => ok(here = { name: 'My location', detail: '', kind: '', lat: coords.latitude, lon: coords.longitude, mine: true }), no, WHERE);
   });
+}
+// If the rider has allowed their location before, it's read quietly for the distances. This never asks for it.
+async function whereAmI() {
+  const allowed = await navigator.permissions?.query({ name: 'geolocation' }).catch(() => null);
+  if (allowed?.state === 'granted') locate().catch(() => {});
 }
 $('locate').addEventListener('click', async () => {
   note('');
   $('locate').disabled = true;
-  try { const here = await locate(); map.setHere(here); pickers.from.pick(here); } catch (error) { note(error.message); $('from').focus(); }
+  try { await locate(); map.setHere(here); pickers.from.pick(here); } catch (error) { note(error.message); $('from').focus(); }
   $('locate').disabled = false;
 });
 
@@ -222,7 +233,7 @@ let ticking, refreshing;
 const hills = new Map(); // the hills skipped, by station pair
 
 // The pick comes first, then the rest from best to worst.
-const waysOf = (result) => [result.best, ...[...result.others, result.ride].filter(Boolean).sort((a, b) => a.effort - b.effort)].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
+const waysOf = (result) => [result.best, ...[...result.others, result.ride, result.gentle].filter(Boolean).sort((a, b) => a.effort - b.effort)].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
 let asking = 0;
 async function findTrip(ask) {
   const turn = ++asking, stay = onResults();
@@ -300,7 +311,7 @@ const isRide = (o) => !o.legs.some((l) => l.kind === 'transit');
 const leavingNow = () => trip.when.mode === 'now';
 const placeName = (name) => (name === 'Origin' ? trip.from.name : name === 'Destination' ? trip.to.name : name);
 const lineName = (l) => (l.service === 'Bus' ? (/line/i.test(l.line) ? l.line : `Bus ${l.line}`) : l.service === 'Link' ? `Link ${l.line}` : l.service === 'Water Taxi' ? 'Water Taxi' : l.line || l.service);
-const key = (o) => o.legs.map((l) => l.id ?? l.kind).join('|');
+const key = (o) => `${o.gentle ? 'gentle ' : ''}${o.legs.map((l) => l.id ?? l.kind).join('|')}`;
 
 // The hill between two stops, measured from the street just outside each one.
 function outside(leg, fromEnd) {
@@ -456,11 +467,12 @@ function drawBar(o) {
 }
 // One row for each way. Tap it and the details open inside it.
 function way(x, i) {
-  const open = trip.open === i, name = isRide(x) ? 'Ride all the way' : `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
+  const open = trip.open === i, name = isRide(x) ? `Ride all the way${x.gentle ? ', less steep' : ''}` : `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
   return el('li', { class: open && 'open' },
     el('button', { type: 'button', id: `way-${i}`, 'aria-expanded': String(open), 'aria-controls': open && 'details', onclick: () => toggle(i) },
       el('span', { class: 'visually-hidden' }, `${name}, `), el('span', { class: 'when' }, el('strong', {}, duration(x.minutes)), ' ', el('span', { id: `clock-${i}`, class: 'clock' }, rowClock(x, Date.now()))), tinyHill(x, heightRange(trip.ways)),
       signs(x), el('span', { class: 'up' }, slope(UP), feet(x.climbFt), el('span', { class: 'visually-hidden' }, ' uphill')),
+      x.gentle && el('span', { class: 'gentle', 'aria-hidden': 'true' }, 'Less steep'),
       x.elevators?.length > 0 && el('span', { class: 'broken' }, `Elevator out at ${x.elevators.join(' and ')}`)),
     open && el('div', { id: 'details' }, ...details(x)));
 }
@@ -468,7 +480,8 @@ function way(x, i) {
 // Uphill and downhill on the parts you ride.
 const rise = (o) => el('p', { class: 'rise' },
   el('span', {}, slope(UP), el('b', {}, feet(o.climbFt)), 'up'),
-  el('span', {}, slope(DOWN), el('b', {}, feet(o.dropFt)), 'down'));
+  el('span', {}, slope(DOWN), el('b', {}, feet(o.dropFt)), 'down'),
+  isRide(o) && trip.result.gentle && el('span', {}, el('b', {}, `${Math.round(o.legs[0].steep.top)}%`), 'steepest'));
 
 // What the ride is like, in one line that also explains the strip under the chart.
 function streetKey(o) {
@@ -622,7 +635,7 @@ async function reroute() {
   try {
     const result = await post('/api/plan', { from: at(from), to: at(to), when: { mode: 'now' }, bike, transit, maxTransfers });
     if (!going || result.problem) return;
-    const ways = waysOf(result), same = ways.findIndex((o) => lines(o) === lines(had));
+    const ways = waysOf(result), alike = ways.filter((o) => lines(o) === lines(had)), same = ways.indexOf(alike.find((o) => o.gentle === had.gentle) ?? alike[0]);
     trip = { ...trip, from, when: { mode: 'now' }, result, ways, updatedAt: result.plannedAt };
     pickers.from.set(from); form.elements.when.value = 'now'; showWhen(); nameFilters();
     show(Math.max(0, same));

@@ -6,12 +6,13 @@ import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromCity } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
 import { makeSearch } from '../lib/places.mjs';
-import { climbFeet, dropFeet, hillLine, toOption, stopNumber, rideMinutes, howToRide, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
+import { climbFeet, dropFeet, hillLine, oneRide, toOption, stopNumber, rideMinutes, howToRide, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
 import { parkingSpot, makeParking } from '../lib/parking.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { outages, brokenStations, makeElevators } from '../lib/elevators.mjs';
+import { gentler, steepness, goneOver } from '../lib/gentle.mjs';
 import { bestStops } from '../lib/stops.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
 import { along, nextTurn, begin, advance, guide } from '../public/follow.js';
@@ -589,4 +590,43 @@ test('elevators: a warning only at a platform you use, while it is out', async (
   assert.deepEqual(at(ride(9, 1, now), ride(1, 9, now + 60000, true)), []); // stays on board
   const failing = makeElevators({ fetcher: async () => { throw new Error('no answer'); } });
   assert.deepEqual(await failing(), []);
+});
+
+test('a wall on a ride is found, a long gentle climb isn’t one', () => {
+  const profile = (heights) => heights.map((elevation, i) => ({ distance: i * 30, elevation }));
+  const wall = steepness(profile([...Array(20).fill(0), 0, 5, 10, 15, ...Array(20).fill(15)]));
+  assert.ok(wall.top > 15 && wall.top < 17.5);
+  assert.ok(wall.parts[0].from > 500 && wall.parts[0].to < 800, 'and where it is');
+  const long = steepness(profile(Array.from({ length: 60 }, (_, i) => i * 1.2)));
+  assert.ok(Math.abs(long.top - 4) < 0.1);
+  assert.equal(long.feet, 0);
+  assert.deepEqual(steepness([]).parts, []);
+});
+
+test('a ride with a wall gets a second way, unless it’s much longer, much busier or doubles back', async () => {
+  const line = (north) => Array.from({ length: 41 }, (_, i) => [47.6 + north * Math.sin((i / 40) * Math.PI), -122.35 + i * 0.001]);
+  const way = (minutes, top, { feet = top * 8, climbFt = 300, points = line(0.002) } = {}) => ({ minutes, climbFt, legs: [{ kind: 'bike', points, steep: { top, feet, parts: [{ from: 1500, to: 1600, weight: 1 }] } }] });
+  const ask = (ride, other, busy = 0) => gentler(ride, { from: { lat: 47.6, lon: -122.35 }, to: { lat: 47.6, lon: -122.31 }, at: T }, {
+    otp: { rideVia: async () => other && { ...other } }, streets: { toStreet: (p) => p, describe: (points) => ({ runs: points === ride.legs[0].points ? [] : [{ kind: 'busy', miles: busy }] }) } });
+  const steep = way(40, 17, { points: line(0) });
+  assert.equal((await ask(steep, way(44, 8))).gentle.minutes, 44);
+  assert.equal((await ask(steep, way(60, 4))).gentle, null, 'much longer');
+  assert.equal((await ask(steep, way(44, 16))).gentle, null, 'hardly less steep');
+  assert.equal((await ask(steep, way(44, 8), 1)).gentle, null, 'a mile on busy roads instead');
+  assert.equal((await ask(steep, null)).gentle, null);
+  const back = [...line(0.002).slice(0, 25), ...line(0.002).slice(15, 25).reverse(), ...line(0.002).slice(15)];
+  assert.ok(goneOver(back) > 500);
+  assert.equal((await ask(steep, way(44, 8, { points: back }))).gentle, null, 'in and straight back out');
+  const swapped = await ask(steep, way(39, 8));
+  assert.deepEqual([swapped.ride.minutes, swapped.gentle], [39, null], 'better in every way, so it takes the ride’s place');
+  const flat = way(40, 5, { points: line(0) });
+  assert.deepEqual(await ask(flat, way(41, 1)), { ride: flat, gentle: null }, 'no wall, no second way');
+});
+
+test('two rides through a street to the side become one, with no turn where they meet', () => {
+  const part = (street, from) => ({ mode: 'bicycle', duration: 300, distance: 1000, pointsOnLink: { points: '_p~iF~ps|U_ulLnnqC' }, elevationProfile: [{ distance: 0, elevation: from }, { distance: 1000, elevation: from + 10 }], steps: [{ streetName: street, relativeDirection: 'depart', distance: 1000 }], toPlace: { name: street } });
+  const one = oneRide([part('Pine Street', 0), part('Bell Street', 10)]);
+  assert.deepEqual([one.duration, one.distance, one.toPlace.name], [600, 2000, 'Bell Street']);
+  assert.deepEqual(one.elevationProfile.map((e) => e.distance), [0, 1000, 1000, 2000]);
+  assert.deepEqual(one.steps.map((s) => s.relativeDirection), ['depart', 'continue']);
 });

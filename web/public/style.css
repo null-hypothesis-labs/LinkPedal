@@ -65,9 +65,11 @@ form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding:
 #swap svg { width: 24px; height: 24px; fill: none; stroke: var(--ink); stroke-width: 2.2; display: block; margin: auto; }
 #swap:active { background: var(--rule); }
 [role=listbox] { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; list-style: none; background: var(--paper); border-radius: var(--round); overflow: hidden; box-shadow: 0 6px 20px rgb(0 0 0 / .22); }
-[role=option] { padding: 10px 18px 10px 52px; font-weight: 600; cursor: pointer; }
+[role=option] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 10px 18px 10px 52px; font-weight: 600; cursor: pointer; }
+[role=option] b { font-weight: inherit; }
+[role=option] em { font-style: normal; font-size: 14px; color: var(--quiet); white-space: nowrap; padding-top: 1px; }
 [role=option][aria-selected=true] { background: var(--box); }
-[role=option] span { display: block; font-size: 14px; font-weight: 500; color: var(--quiet); }
+[role=option] span { grid-column: 1 / -1; font-size: 14px; font-weight: 500; color: var(--quiet); }
 #form-note { color: #b80019; font-weight: 600; font-size: 15px; }
 #form-note:empty { display: none; }
 a { color: inherit; }
@@ -153,7 +155,8 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 .tiny { justify-self: end; width: 72px; height: 24px; fill: none; stroke-linejoin: round; }
 .tiny .ground { fill: #b9dfc5; } .tiny .ridden { stroke: var(--ride); stroke-width: 1.8; }
 .ways .up { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-.ways .broken { grid-column: 1 / -1; justify-self: start; }
+.ways .broken, .ways .gentle { grid-column: 1 / -1; justify-self: start; }
+.gentle { color: var(--ride); font-size: 14px; font-weight: 600; }
 .broken, #steps p.broken { color: #b80019; font-size: 14px; font-weight: 600; }
 .ways .up .slope { width: 13px; height: 13px; }
 .signs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

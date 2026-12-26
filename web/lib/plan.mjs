@@ -1,6 +1,7 @@
 // One request in, one recommended plan out.
 import { choose, worthBoarding, felt, BALANCED, EBIKE, LIME } from './choose.mjs';
 import { CITY } from '../public/city.js';
+import { gentler } from './gentle.mjs';
 import { bestStops } from './stops.mjs';
 import { brokenStations } from './elevators.mjs';
 import { usefulLimes, minutesOf, LONGEST_WALK } from './walks.mjs';
@@ -35,7 +36,12 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
     const r = await otp.trips({ from, to, at, arriveBy, windowMin, rideMin, bike, transit, transfers }, feeds, now);
     return { ...r, options: r.options.filter(usable) };
   };
-  const [ride, near] = await Promise.all([otp.ride({ from, to, at, bike }), search(60, 15)]);
+  // A motor makes light of a steep block, so only a plain bike gets a second way around it.
+  const riding = async () => {
+    const { option } = await otp.ride({ from, to, at, bike });
+    return bike === 'bike' && option ? gentler(option, { from, to, at }, { otp, streets }) : { ride: option, gentle: null };
+  };
+  const [ridden, near] = await Promise.all([riding(), search(60, 15)]);
   const found = near.options.length || !transit.length ? near : await search(300, 30); // a longer ride to the stop, or a long wait at night
 
   const clock = (o) => {
@@ -47,7 +53,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   // The same bus with a Lime at the end and with a walk at the end are two trips.
   const same = (o) => o.legs.map((l) => l.id ?? `${l.lime ?? l.kind} ${l.minutes.toFixed(1)}`).join();
   const once = (list) => [...new Map(list.map((o) => [same(o), clock(o)])).values()];
-  let options = once(found.options), whole = ride.option;
+  let options = once(found.options), whole = ridden.ride;
   if (bike === 'lime') {
     options = once((await usefulLimes(options, { from, to, at }, otp)).filter(usable));
     if (whole) [whole] = await usefulLimes([whole], { from, to, at }, otp);
@@ -55,10 +61,12 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
     const onFoot = apartM(from, to) < 3000 && options.some((o) => !o.rideMin) ? await otp.walk({ from, to, at }) : null;
     if (onFoot) options = options.filter((o) => o.rideMin || o.minutes < minutesOf(onFoot));
   }
-  if (whole) {
-    whole.leaveAt = arriveBy ? at - whole.minutes * 60000 : at;
-    whole.arriveAt = whole.leaveAt + whole.minutes * 60000;
-    whole.elapsedMin = whole.minutes;
+  const { gentle } = ridden;
+  for (const o of [whole, gentle]) {
+    if (!o) continue;
+    o.leaveAt = arriveBy ? at - o.minutes * 60000 : at;
+    o.arriveAt = o.leaveAt + o.minutes * 60000;
+    o.elapsedMin = o.minutes;
   }
   const weights = { bike: BALANCED, ebike: EBIKE, lime: LIME }[bike];
   const pick = () => choose(options, whole, when.mode === 'now', weights);
@@ -83,16 +91,16 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   for (const o of [best, ...others]) if (o?.nextAbout) o.next ??= o.nextAbout;
   if (!best && bike === 'lime') return { problem: NO_LIME };
   if (!best) return { problem: WHY_NONE[found.errors[0]] ?? 'We couldn’t find a way to make this trip.' };
-  for (const o of [best, ...others, whole]) if (o) o.effort = felt(o, weights); // the page lists the ways from best to worst
+  for (const o of [best, ...others, whole, gentle]) if (o) o.effort = felt(o, weights); // the page lists the ways from best to worst
   // Grade every block of the rides we show: bike lane, quiet street, busy road, paved or not.
-  for (const o of new Set([best, ...others, whole].filter(Boolean))) {
+  for (const o of new Set([best, ...others, whole, gentle].filter(Boolean))) {
     for (const l of o.legs) if (l.kind === 'bike') l.streets = streets.describe(l.points).runs;
   }
-  const kept = [best, ...others, whole].filter(Boolean);
+  const kept = [best, ...others, whole, gentle].filter(Boolean);
   if (bike !== 'lime') for (const o of kept) o.elevators = brokenStations(o, broken, now); // a Lime is left outside
   const lime = bike !== 'lime' ? null : !kept.some((o) => o.legs.some((l) => l.lime)) ? NO_LIME : when.mode === 'now' ? null : 'Limes move around. This uses where they are now.';
   return {
-    best, others, ride: whole, bestIsRide: best === whole, plannedAt: now, racks: bike === 'lime' ? [] : racks?.(door) ?? [],
+    best, others, ride: whole, gentle, bestIsRide: best === whole, plannedAt: now, racks: bike === 'lime' ? [] : racks?.(door) ?? [],
     note: lime ?? (!transit.length ? null : found.options.length ? (best === whole && !others.length ? `No ${WORDS(transit)} helps on this trip.` : null) : WHY_NONE[found.errors[0]] ?? `No ${WORDS(transit)} fits this trip in the next 5 hours${transfers ? '' : ' without a transfer'}.`),
   };
 }

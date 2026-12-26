@@ -2,6 +2,7 @@
 import { setTimes } from '../public/trip.js';
 import { decodeLine } from '../public/geo.js';
 import { LONGEST_WALK } from './walks.mjs';
+import { steepness } from './gentle.mjs';
 import { minuteOfDay } from './time.mjs';
 import { CITY } from '../public/city.js';
 
@@ -13,8 +14,8 @@ const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
 BIKES.lime = BIKES.ebike;
 // The Ballard Locks let people walk a bike across from 7 am to 9 pm. The engine doesn't know the hours. But it only walks a bike that far
 // when asked the older way, which follows engine/router-config.json. So near closing time and at night we ask the newer way, and it goes around.
-export function howToRide(bike, at) {
-  const [speed, way] = BIKES[bike], minute = minuteOfDay(at);
+export function howToRide(bike, at, factors) {
+  const [speed, usual] = BIKES[bike], way = factors ? `triangle,triangleFactors:{${factors}}` : usual, minute = minuteOfDay(at);
   return minute >= CITY.walkOnly[0] && minute < CITY.walkOnly[1] ? `bikeSpeed:${speed},bicycleOptimisationMethod:${way}` : `bikePreferences:{speed:${speed},optimisationMethod:${way}}`;
 }
 // A Lime is picked up on the street and left before boarding. The engine keeps to Lime's no-riding and no-parking areas.
@@ -98,6 +99,13 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
       .filter((o) => bike !== 'lime' || (o.legs.some((l) => l.lime) && onFoot(o) <= LONGEST_WALK)).sort((a, b) => a.minutes - b.minutes);
     return { option: ways[0] ?? null, errors: found[0].routingErrors.map((e) => e.code) };
   }
+  // Riding your own bike by way of other spots, or weighed another way. Comes back as one ride.
+  async function rideVia({ stops, at, way }) {
+    const found = Object.values(await ask(`{${stops.slice(1).map((to, i) => `part${i}:trip(from:${point(stops[i])},to:${point(to)},dateTime:"${new Date(at).toISOString()}",
+      ${howToRide('bike', at, way)},modes:{directMode:bicycle}){tripPatterns{legs{${LEG}}}}`).join(' ')}}`));
+    if (found.some((t) => !t.tripPatterns.length || t.tripPatterns[0].legs.some((l) => l.mode !== 'bicycle'))) return null;
+    return sumUp([oneRide(found.flatMap((t) => t.tripPatterns[0].legs))].map((l) => toLeg(l, () => false)));
+  }
   // Every stop on this bus or train's whole run, with its times. on and off say where in the list the rider gets on and off.
   async function run(leg) {
     const name = readLegId(leg.id);
@@ -137,7 +145,7 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
       }];
     }));
   }
-  return { trips, ride, refresh, run, hop, ways, walk, sumUp };
+  return { trips, ride, rideVia, refresh, run, hop, ways, walk, sumUp };
 }
 
 // The stops passed between getting on and getting off.
@@ -169,7 +177,7 @@ export const dropFeet = (profile) => climbFeet([...(profile ?? [])].reverse());
 
 function toLeg(l, isLive, bike = 'bike') {
   const minutes = l.duration / 60;
-  const points = decodeLine(l.pointsOnLink?.points ?? '');
+  const points = l.points ?? decodeLine(l.pointsOnLink?.points ?? '');
   if (l.line) {
     return {
       stay: l.interchangeFrom?.staySeated || undefined, // the same bus, going on under a new number
@@ -183,8 +191,20 @@ function toLeg(l, isLive, bike = 'bike') {
   return {
     kind: riding ? 'bike' : 'walk', lime: l.rentedBike ? (l.fromPlace.name === 'scooter' ? 'scooter' : 'bike') : undefined, from: l.fromPlace.name, to: l.toPlace.name,
     minutes: riding ? rideMinutes(minutes, miles, climbFt, bike) : minutes, miles, climbFt, dropFt: dropFeet(l.elevationProfile), steps: toSteps(l.steps),
-    points, hill: hillLine(l.elevationProfile),
+    points, hill: hillLine(l.elevationProfile), steep: riding ? steepness(l.elevationProfile) : undefined,
   };
+}
+
+// Rides that follow on from each other, as one. The spot between them isn't a stop, so it isn't a turn either.
+export function oneRide(legs) {
+  const out = { ...legs[0], points: [], elevationProfile: [], steps: [], duration: 0, distance: 0, toPlace: legs.at(-1).toPlace };
+  for (const l of legs) {
+    out.points.push(...decodeLine(l.pointsOnLink?.points ?? ''));
+    out.elevationProfile.push(...(l.elevationProfile ?? []).map((e) => ({ ...e, distance: e.distance + out.distance })));
+    out.steps.push(...(l.steps ?? []).map((s, i) => (i || !out.steps.length ? s : { ...s, relativeDirection: 'continue' })));
+    out.duration += l.duration; out.distance += l.distance;
+  }
+  return out;
 }
 
 export const toOption = (pattern, isLive, bike) => sumUp(pattern.legs.map((l) => toLeg(l, isLive, bike)));

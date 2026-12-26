@@ -11,6 +11,8 @@ export function project(lat, lon) {
 export function unproject(x, y) {
   return [(Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))) * 180) / Math.PI, (x / WORLD) * 360 - 180];
 }
+// Miles between two places in a straight line.
+export const milesApart = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 69.09;
 export const metresPerUnit = (lat) => (40075017 * Math.cos((lat * Math.PI) / 180)) / WORLD;
 
 // Reads the engine's packed line format into [lat, lon] pairs.
