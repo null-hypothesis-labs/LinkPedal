@@ -1,4 +1,4 @@
-import { CITY } from '../public/city.js';
+import { CITY } from './city.mjs';
 
 // The city's own clock time, whatever time zone the server or phone is in.
 const parts = new Intl.DateTimeFormat('en-US', {

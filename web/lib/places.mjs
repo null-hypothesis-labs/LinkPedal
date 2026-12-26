@@ -1,6 +1,6 @@
 // Place search over the local index. Nothing the rider types leaves this server.
 import { readFileSync } from 'node:fs';
-import { CITY } from '../public/city.js';
+import { CITY } from './city.mjs';
 
 const SHORT = {
   street: 'st', avenue: 'ave', boulevard: 'blvd', road: 'rd', drive: 'dr', place: 'pl', court: 'ct', lane: 'ln',

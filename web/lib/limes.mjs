@@ -1,7 +1,7 @@
 // Where Limes are parked right now, from Lime's public feed. Kept for a minute, as the feed asks.
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { CITY } from '../public/city.js';
+import { CITY } from './city.mjs';
 
 const squeeze = promisify(gzip);
 

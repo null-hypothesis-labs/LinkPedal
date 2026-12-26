@@ -1,6 +1,7 @@
 // A second bike route for a ride with a sudden steep hill: a few minutes longer, but without the wall.
 // The engine weighs the feet climbed, not how steep they are, so it sends a rider up a 17% block to save a minute.
 // So we ask it for other ways: with other settings, and through a street on each side of the steep part.
+import { LON_M } from './city.mjs';
 
 const STEEP = 0.07; // counted as steep
 const WALL = 8; // percent over 300 ft: from here on a rider is offered another way
@@ -31,7 +32,7 @@ export function steepness(profile) {
   return { top, feet, parts: parts.sort((a, b) => b.weight - a.weight) };
 }
 
-const apart = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 75000);
+const apart = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * LON_M);
 
 // Metres of a line that go over ground it has covered already. A way through a street to the side can go in and straight back out.
 export function goneOver(points) {
@@ -40,7 +41,7 @@ export function goneOver(points) {
   for (let i = 1; i < points.length; i++) {
     const [a, b] = [points[i - 1], points[i]], length = apart(a, b);
     for (let s = 0; s < length; s += 10, far += 10) {
-      const cell = [0, 1].map((k) => Math.round(((a[k] + ((b[k] - a[k]) * s) / length) * (k ? 75000 : 111320)) / 12)).join();
+      const cell = [0, 1].map((k) => Math.round(((a[k] + ((b[k] - a[k]) * s) / length) * (k ? LON_M : 111320)) / 12)).join();
       if (!seen.has(cell)) seen.set(cell, far); else if (far - seen.get(cell) > 60) twice += 10;
     }
   }
@@ -54,8 +55,8 @@ function aside(ride, short) {
     let far = 0, i = 1;
     while (i < ride.points.length - 1 && (far += apart(ride.points[i - 1], ride.points[i])) < (part.from + part.to) / 2) i++;
     const here = ride.points[i], before = ride.points[Math.max(0, i - 4)], after = ride.points[Math.min(ride.points.length - 1, i + 3)];
-    const [x, y] = [(after[1] - before[1]) * 75000, (after[0] - before[0]) * 111320], length = Math.hypot(x, y) || 1;
-    for (const metres of short ? CLOSE : ASIDE) for (const side of [metres, -metres]) spots.push({ lat: here[0] + (side * x) / length / 111320, lon: here[1] - (side * y) / length / 75000 });
+    const [x, y] = [(after[1] - before[1]) * LON_M, (after[0] - before[0]) * 111320], length = Math.hypot(x, y) || 1;
+    for (const metres of short ? CLOSE : ASIDE) for (const side of [metres, -metres]) spots.push({ lat: here[0] + (side * x) / length / 111320, lon: here[1] - (side * y) / length / LON_M });
   }
   return spots;
 }

@@ -14,10 +14,11 @@ import { makeElevators } from './lib/elevators.mjs';
 import { plan, skippedHill, inArea } from './lib/plan.mjs';
 import { makeStreets } from './lib/streets.mjs';
 import { fromCity } from './lib/time.mjs';
+import { CITY, DATA, ENGINE } from './lib/city.mjs';
 
 const here = import.meta.dirname;
 const FILES = { '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/icon.png': ['icon.png', 'image/png'] };
-for (const f of ['app.js', 'city.js', 'dom.js', 'follow.js', 'geo.js', 'hill.js', 'map.js', 'scene.js', 'trip.js']) FILES[`/${f}`] = [f, 'text/javascript'];
+for (const f of ['app.js', 'dom.js', 'follow.js', 'geo.js', 'hill.js', 'map.js', 'scene.js', 'trip.js']) FILES[`/${f}`] = [f, 'text/javascript'];
 const HEADERS = {
   'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -36,8 +37,8 @@ function readWhen(w) {
   }
   return { mode: 'now' };
 }
-const readBike = (b) => (['ebike', 'lime'].includes(b) ? b : 'bike');
-const KINDS = ['train', 'bus', 'boat'];
+const readBike = (b) => (b === 'ebike' || (b === 'lime' && CITY.sharedBikes) ? b : 'bike');
+const KINDS = Object.keys(CITY.transit);
 const readTransit = (t) => (Array.isArray(t) ? KINDS.filter((k) => t.includes(k)) : KINDS);
 async function readBody(req) {
   let text = '';
@@ -70,14 +71,15 @@ export function makeServer({ search, otp, feedTimes, limes, streets, racks, elev
     try {
       if (req.method === 'POST' && Object.hasOwn(api, path)) return json(200, await api[path](await readBody(req)));
       if (req.method === 'GET' && Object.hasOwn(FILES, path)) return send(200, FILES[path][1], await readFile(join(here, 'public', FILES[path][0])));
-      if (req.method === 'GET' && (path === '/limes' || path === '/limes/engine')) {
+      if (req.method === 'GET' && path === '/city.js') return send(200, 'text/javascript', `export const CITY = ${JSON.stringify(CITY)};`);
+      if (req.method === 'GET' && CITY.sharedBikes && (path === '/limes' || path === '/limes/engine')) {
         const lists = await limes().catch(() => null);
         if (!lists) return json(503, { problem: 'Lime isn’t answering.' });
         return res.writeHead(200, { ...HEADERS, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' }).end(path === '/limes' ? lists.map : lists.engine);
       }
       const tile = req.method === 'GET' && path.match(/^\/map\/(far|\d{1,5}_\d{1,5})$/);
       if (tile) {
-        const data = await readFile(join(here, 'data/map', `${tile[1]}.json.gz`)).catch(() => null);
+        const data = await readFile(join(DATA, 'map', `${tile[1]}.json.gz`)).catch(() => null);
         if (!data) return json(404, { problem: 'Outside the map.' });
         return res.writeHead(200, { ...HEADERS, 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'max-age=3600' }).end(data);
       }
@@ -91,18 +93,18 @@ export function makeServer({ search, otp, feedTimes, limes, streets, racks, elev
 }
 
 if (import.meta.main) {
-  const index = join(here, 'data/places.tsv');
-  if (!existsSync(index) || !existsSync(join(here, 'data/map/far.json.gz'))) {
+  const index = join(DATA, 'places.tsv');
+  if (!existsSync(index) || !existsSync(join(DATA, 'map/far.json.gz'))) {
     console.error('The map data is missing. Run: npm run places, then npm run map');
     process.exit(1);
   }
-  const port = Number(process.env.PORT ?? 3000);
+  const port = Number(process.env.PORT ?? CITY.ports.page);
   const host = process.env.HOST ?? '127.0.0.1'; // only this computer, unless HOST says otherwise
-  const config = join(here, '../engine/router-config.json');
+  const config = join(ENGINE, 'router-config.json');
   const feedTimes = makeFeeds(config);
-  const otp = makeOtp(process.env.OTP_URL ?? 'http://localhost:8080/otp/transmodel/v3');
-  makeServer({ search: loadSearch(index), otp, feedTimes, limes: makeLimes(), streets: makeStreets(join(here, 'data/map')), racks: makeParking(join(here, 'data/parking.json')), elevators: makeElevators() }).listen(port, host, () => {
-    console.log(`LinkPedal is at http://localhost:${port}/`);
+  const otp = makeOtp(process.env.OTP_URL ?? `http://localhost:${CITY.ports.engine}/otp/transmodel/v3`);
+  makeServer({ search: loadSearch(index), otp, feedTimes, limes: makeLimes(), streets: makeStreets(join(DATA, 'map')), racks: makeParking(join(DATA, 'parking.json')), elevators: makeElevators() }).listen(port, host, () => {
+    console.log(`LinkPedal ${CITY.name} is at http://localhost:${port}/`);
     if (host === '0.0.0.0') console.log(`On a phone on the same Wi-Fi: http://${hostname().replace(/\.local$/, '')}.local:${port}/`);
   });
 }

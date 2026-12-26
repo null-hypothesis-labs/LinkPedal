@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { features } from './lib/osm.mjs';
 import { Z, UNITS, project } from './public/geo.js';
-import { CITY } from './public/city.js';
+import { CITY, DATA } from './lib/city.mjs';
 import { grade } from './lib/streets.mjs';
 
-const OUT = join(import.meta.dirname, 'data/map');
+const OUT = join(DATA, 'map');
 const BOX = CITY.box;
 const [X0, Y0] = project(BOX.north, BOX.west), [X1, Y1] = project(BOX.south, BOX.east);
 const tiles = new Map();

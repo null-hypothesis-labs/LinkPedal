@@ -1,13 +1,14 @@
 // The last check before a trip is shown: on the same bus or train, is another stop better to get on or off at?
 // The engine weighs hills, motors and Limes in its own way, so it can carry a rider past the best stop.
 import { BALANCED } from './choose.mjs';
+import { LON_M } from './city.mjs';
 import { walkInstead } from './walks.mjs';
 
 const WORTH = 1; // felt minutes another stop has to save
 const EXTRA = 2; // most minutes of riding it may add, so a trip picked for less riding stays one. On a paid Lime it may add none.
 const BATCH = 8; // stops looked up at a time, until none of the rest could be better
 const FASTEST = 322; // metres a minute, 12 mph. No whole ride is quicker, so a stop too far away can be ruled out without asking.
-const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 75000);
+const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * LON_M);
 
 // Riding, climbing and walking at one end of a trip, in the same felt minutes the trips are compared by.
 const minutes = (legs, kinds = ['bike', 'walk']) => legs.reduce((n, l) => n + (kinds.includes(l.kind) ? l.minutes : 0), 0);

@@ -1,6 +1,6 @@
 // One request in, one recommended plan out.
 import { choose, worthBoarding, felt, BALANCED, EBIKE, LIME } from './choose.mjs';
-import { CITY } from '../public/city.js';
+import { CITY, LON_M } from './city.mjs';
 import { gentler, easierRides } from './gentle.mjs';
 import { bestStops } from './stops.mjs';
 import { brokenStations } from './elevators.mjs';
@@ -8,13 +8,14 @@ import { usefulLimes, minutesOf, LONGEST_WALK } from './walks.mjs';
 
 const AREA = CITY.box;
 export const inArea = (p) => p.lat >= AREA.south && p.lat <= AREA.north && p.lon >= AREA.west && p.lon <= AREA.east;
-const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 75000);
+const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * LON_M);
 
 const WORDS = (list) => list.join(list.length > 2 ? ', ' : ' or ').replace(/, (\w+)$/, ' or $1');
+const LONG_RIDE = 90; // minutes. Few would ride longer than this rather than take a train.
 const NO_LIME = 'No Lime is close enough to help on this trip.';
 const WHY_NONE = {
   outsideServicePeriod: 'We don’t have schedules for that date yet.',
-  noStopsInRange: 'No stop we know of is within a 30 minute ride of one end of this trip.',
+  noStopsInRange: 'No stop we know of is within an easy ride of one end of this trip.',
 };
 
 // when: { mode: 'now' | 'depart' | 'arrive', at: epochMs }
@@ -23,7 +24,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   if (!inArea(from) || !inArea(to)) return { problem: `This planner covers ${CITY.name} and nearby cities only. One end of this trip is outside that area.` };
   if (apartM(from, to) < 100) return { problem: 'You’re already there. The start and end are less than 100 yards apart.' };
 
-  const door = to; // the place itself, not the closest street a bike can reach
+  const asked = [from, to], door = to; // the place itself, not the closest street a bike can reach
   [from, to] = [from, to].map(streets.toStreet);
 
   const arriveBy = when.mode === 'arrive';
@@ -41,8 +42,21 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
     const { option } = await otp.ride({ from, to, at, bike });
     return bike === 'bike' && option ? gentler(option, { from, to, at }, { otp, streets }) : { ride: option, gentle: null };
   };
-  const [ridden, near] = await Promise.all([riding(), search(60, 15)]);
-  const found = near.options.length || !transit.length ? near : await search(300, 30); // a longer ride to the stop, or a long wait at night
+  let [ridden, near] = await Promise.all([riding(), search(60, 15)]);
+  // The closest path can be one that leads nowhere, like a trail that isn't joined to a street on the map. Then the place as it was given may still work.
+  if (!ridden.ride && !near.options.length) {
+    const street = [from, to];
+    [from, to] = asked;
+    const again = await Promise.all([riding(), search(60, 15)]);
+    if (again[0].ride || again[1].options.length) [ridden, near] = again;
+    else [from, to] = street;
+  }
+  let found = near.options.length || !transit.length ? near : await search(300, 30); // a longer ride to the stop, or a long wait at night
+  // Still nothing, and no fair ride all the way either, as across San Francisco Bay: then a long ride to the station beats no answer.
+  if (!found.options.length && transit.length && bike !== 'lime' && !(ridden.ride?.minutes <= LONG_RIDE)) {
+    const far = await search(120, CITY.longestReach);
+    if (far.options.length) found = far;
+  }
 
   const clock = (o) => {
     o.elapsedMin = (arriveBy ? at - o.leaveAt : o.arriveAt - at) / 60000;

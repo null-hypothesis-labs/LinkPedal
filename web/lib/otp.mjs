@@ -4,7 +4,7 @@ import { decodeLine } from '../public/geo.js';
 import { LONGEST_WALK } from './walks.mjs';
 import { steepness } from './gentle.mjs';
 import { minuteOfDay } from './time.mjs';
-import { CITY } from '../public/city.js';
+import { CITY } from './city.mjs';
 
 const SINGLE_REACH = 30; // minutes of riding to or from the stop when there is no transfer
 const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
@@ -13,7 +13,7 @@ const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
 };
 BIKES.lime = BIKES.ebike;
 // The Ballard Locks let people walk a bike across from 7 am to 9 pm. The engine doesn't know the hours. But it only walks a bike that far
-// when asked the older way, which follows engine/router-config.json. So near closing time and at night we ask the newer way, and it goes around.
+// when asked the older way, which follows the engine's router-config.json. So near closing time and at night we ask the newer way, and it goes around.
 export function howToRide(bike, at, factors) {
   const [speed, usual] = BIKES[bike], way = factors ? `triangle,triangleFactors:{${factors}}` : usual, minute = minuteOfDay(at);
   return minute >= CITY.walkOnly[0] && minute < CITY.walkOnly[1] ? `bikeSpeed:${speed},bicycleOptimisationMethod:${way}` : `bikePreferences:{speed:${speed},optimisationMethod:${way}}`;
@@ -85,7 +85,7 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     // The engine adds a second bus sooner than a longer ride, so also ask for one-ride trips with more riding at each end.
     // With a Lime, each end is either a walk or a Lime. Asking for a walk first and a Lime at the end once gave the same trips as twice. These are the slowest searches, and one limit in between never changed the answer.
     const searches = bike === 'lime' ? limits.filter((_, i) => i === 0 || i === limits.length - 1).flatMap((n, i) => [search(`lime${i}`, n, rideMin, LIME), search(`lime_walk${i}`, n, rideMin, LIME, 'foot'), search(`walk${i}`, n, rideMin, 'foot'), ...(i ? [] : [search('walk_lime', n, rideMin, 'foot', LIME)])])
-      : [...limits.map((n, i) => search(`trip${i}`, n, rideMin)), search('single', 1, SINGLE_REACH)];
+      : [...limits.map((n, i) => search(`trip${i}`, n, rideMin)), search('single', 1, Math.max(rideMin, SINGLE_REACH))];
     const found = Object.assign({}, ...await Promise.all(searches.map((s) => ask(`{${s}}`))));
     const options = Object.values(found).flatMap((t) => t.tripPatterns).filter((p) => (p.systemNotices ?? []).every((n) => n.tag.startsWith('similar-legs'))).map((p) => toOption(p, (l) => isLive(l, feeds, now), bike))
       .filter((o) => o.legs.some((l) => l.kind === 'transit'));
@@ -155,13 +155,9 @@ const onFoot = (o) => o.legs.reduce((n, l) => n + (l.kind === 'walk' ? l.minutes
 // King County Metro prints this number on its bus stop signs. Other agencies' ids mean nothing to a rider.
 export const stopNumber = (id) => (id?.startsWith(`${CITY.stopSigns}:`) ? /:(\d+)$/.exec(id)?.[1] ?? '' : '');
 
-function serviceName(line) {
-  const soundTransit = line.id.startsWith('st:');
-  if (line.transportMode === 'bus') return 'Bus';
-  if (line.transportMode === 'rail') return 'Sounder';
-  if (line.transportMode === 'water') return 'Water Taxi';
-  return soundTransit ? 'Link' : 'Streetcar';
-}
+const serviceName = ({ id, transportMode: mode }) => (mode === 'bus' ? 'Bus' : CITY.services[`${id.split(':')[0]}:${mode}`] ?? CITY.services[mode] ?? 'Train');
+// BART gives each direction a name of its own, “Yellow-S” and “Yellow-N”. Its signs say “Yellow Line”.
+export const lineName = (code) => (code ?? '').replace(/^([A-Z][a-z]+)-[NS]$/, '$1 Line');
 
 export function climbFeet(profile) {
   let up = 0, last = null;
@@ -181,7 +177,7 @@ function toLeg(l, isLive, bike = 'bike') {
   if (l.line) {
     return {
       stay: l.interchangeFrom?.staySeated || undefined, // the same bus, going on under a new number
-      kind: 'transit', id: l.id, service: serviceName(l.line), line: l.line.publicCode ?? '',
+      kind: 'transit', id: l.id, service: serviceName(l.line), line: lineName(l.line.publicCode),
       toward: l.fromEstimatedCall?.destinationDisplay?.frontText ?? '',
       from: l.fromPlace.name, to: l.toPlace.name, stopId: stopNumber(l.fromPlace.quay?.id), stops: toStops(l), ends: { on: spot(l.fromPlace.quay), off: spot(l.toPlace?.quay) },
       departAt: Date.parse(l.expectedStartTime), arriveAt: Date.parse(l.expectedEndTime), minutes, live: isLive(l), points,

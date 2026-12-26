@@ -5,6 +5,11 @@ engine/*.pbf
 engine/*.tif
 engine/*.obj
 engine/*.part
+engine/*/*.zip
+engine/*/*.pbf
+engine/*/*.tif
+engine/*/*.obj
+engine/*/*.part
 engine/download/
 engine/report/
 engine/lime/

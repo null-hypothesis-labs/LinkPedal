@@ -1,0 +1,14 @@
+{
+  "routingDefaults": {
+    "accessEgress": { "maxStopCount": 6000, "maxDuration": "75m" },
+    "bicycle": { "walk": { "reluctance": 2.0, "mountDismountTime": "15s", "mountDismountCost": 120 } }
+  },
+  "updaters": [
+    {
+      "type": "stop-time-updater",
+      "feedId": "bart",
+      "url": "https://api.bart.gov/gtfsrt/tripupdate.aspx",
+      "frequency": "1m"
+    }
+  ]
+}

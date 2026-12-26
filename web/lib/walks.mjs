@@ -1,8 +1,10 @@
 // A Lime costs money and takes finding, unlocking and parking. So on each stretch it has to beat walking by 5 minutes, or the rider walks.
+import { LON_M } from './city.mjs';
+
 export const LIME_SAVES = 5; // minutes
 export const LONGEST_WALK = 20; // minutes. Past this, a Lime is taken even if it saves less.
 const STRIDE = 80; // metres a minute, the engine's walking speed
-const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 75000);
+const apartM = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * LON_M);
 
 export const minutesOf = (legs) => legs.reduce((n, l) => n + l.minutes, 0);
 export const walkInstead = (lime, walk) => Boolean(walk) && minutesOf(walk) <= LONGEST_WALK && minutesOf(walk) - minutesOf(lime) < LIME_SAVES;

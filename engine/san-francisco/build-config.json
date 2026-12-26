@@ -1,0 +1,10 @@
+{
+  "staticBikeParkAndRide": true,
+  "multiThreadElevationCalculations": true,
+  "islandPruning": { "islandWithStopsMaxSize": 300, "islandWithoutStopsMaxSize": 40 },
+  "transferRequests": [{ "modes": "WALK" }, { "modes": "BICYCLE" }],
+  "transferParametersForMode": { "BIKE": { "maxTransferDuration": "5m" } },
+  "transitFeeds": [
+    { "type": "gtfs", "feedId": "bart", "source": "bart.gtfs.zip" }
+  ]
+}

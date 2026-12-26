@@ -4,9 +4,7 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { features } from './lib/osm.mjs';
-import { CITY } from './public/city.js';
-
-const here = import.meta.dirname;
+import { CITY, DATA, LON_M } from './lib/city.mjs';
 
 // Which tag makes a named thing worth finding, its label, and how high it ranks.
 const KINDS = [
@@ -49,7 +47,7 @@ function center(geometry) {
   })(geometry.coordinates);
   return [(s + n) / 2, (w + e) / 2];
 }
-const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 75000);
+const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * LON_M);
 const clean = (s) => s.replace(/\s+/g, ' ').trim();
 
 const tmp = await mkdtemp(join(tmpdir(), 'linkpedal-'));
@@ -153,6 +151,6 @@ for (const [key, spots] of streets) {
 rows.push(...corners.values());
 const places = rows.length;
 for (const { name, city, at } of [...addresses.values()].flat()) rows.push([name, city ? tidyCity(city) : cityAt(at), 'Address', at[0].toFixed(5), at[1].toFixed(5), 1, '']);
-await mkdir(join(here, 'data'), { recursive: true });
-await writeFile(join(here, 'data/places.tsv'), rows.map((r) => r.join('\t')).join('\n') + '\n');
+await mkdir(DATA, { recursive: true });
+await writeFile(join(DATA, 'places.tsv'), rows.map((r) => r.join('\t')).join('\n') + '\n');
 console.log(`${places} places, streets and corners, and ${rows.length - places} addresses saved`);

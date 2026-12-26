@@ -1,3 +1,4 @@
+import { CITIES, CITY } from '../lib/city.mjs';
 import { freeLimes, offStations } from '../lib/limes.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromCity } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
 import { makeSearch } from '../lib/places.mjs';
-import { climbFeet, dropFeet, hillLine, oneRide, toOption, stopNumber, rideMinutes, howToRide, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
+import { climbFeet, dropFeet, hillLine, oneRide, toOption, stopNumber, lineName, rideMinutes, howToRide, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
 import { parkingSpot, makeParking } from '../lib/parking.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -648,4 +649,41 @@ test('a short ride to a stop moves to easier streets, if it still meets the bus'
   assert.equal((await ask(trip(train(20, 40), wall, train(51, 60, { id: 'b' })), easy)).legs[1], wall, 'it would miss the change');
   assert.equal((await ask(trip(train(20, 40), wall, train(52, 60, { id: 'b' })), easy)).legs[1].steep.top, 6);
   assert.equal((await ask(trip(wall, train(20, 40)), { ...easy, points: easy.points.map(([a, b]) => [a + 0.001, b]) })).legs[0], wall, 'it ends 100 yards from the stop');
+});
+
+// A ride and a train that are only found from some places, or only by looking far enough.
+const findable = ({ ride = () => null, trips = () => [] }) => ({
+  otp: { ...oneStreet(() => 5).otp, run: async () => { throw new Error('busy'); }, ride: async (q) => ({ option: ride(q) }), trips: async (q) => ({ options: trips(q), errors: [] }) },
+  feedTimes: async () => ({}), streets: { toStreet: (p) => ({ ...p, moved: true }), describe: () => ({ runs: [] }) },
+});
+const allTheWay = (minutes) => ({ legs: [bike(minutes)], rideMin: minutes, onBoardMin: 0, waitMin: 0, climbFt: 0, transfers: 0, minutes, leaveAt: T, arriveAt: T + minutes * 60000 });
+const ends = { ...middle, to: { lat: 47.64, lon: -122.3 }, when: { mode: 'now' } };
+
+test('a place moved onto a path that leads nowhere still gets a trip from where it is', async () => {
+  const r = await plan(ends, findable({ ride: ({ from }) => (from.moved ? null : allTheWay(20)) }), T);
+  assert.equal(r.best.minutes, 20);
+});
+
+test('a far station is looked for only when nothing closer works and the ride all the way is too long', async () => {
+  const reach = async (rideAll) => {
+    const asked = [];
+    await plan(ends, findable({ ride: () => rideAll && allTheWay(rideAll), trips: ({ rideMin }) => { asked.push(rideMin); return []; } }), T);
+    return Math.max(...asked);
+  };
+  assert.equal(await reach(60), 30);
+  assert.equal(await reach(200), CITY.longestReach);
+  assert.equal(await reach(null), CITY.longestReach);
+});
+
+test('every city has what the app needs, and its middle is on its map', () => {
+  const ports = Object.values(CITIES).flatMap((c) => Object.values(c.ports));
+  assert.equal(new Set(ports).size, ports.length, 'two cities can run side by side');
+  for (const c of Object.values(CITIES)) {
+    assert.ok(c.name && c.state.length && c.timeZone && c.walkOnly.length === 2 && Object.keys(c.transit).length && Object.keys(c.services).length, c.name);
+    assert.ok(c.centre.lat > c.box.south && c.centre.lat < c.box.north && c.centre.lon > c.box.west && c.centre.lon < c.box.east, c.name);
+  }
+});
+
+test('BART lines go by the name on the signs, and other lines keep theirs', () => {
+  assert.deepEqual(['Yellow-S', 'Red-N', '1 Line', '72', 'C Line', undefined].map(lineName), ['Yellow Line', 'Red Line', '1 Line', '72', 'C Line', '']);
 });

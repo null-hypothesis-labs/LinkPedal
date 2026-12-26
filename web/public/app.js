@@ -142,6 +142,10 @@ $('locate').addEventListener('click', async () => {
 });
 
 const form = $('form');
+// A city shows only what it has.
+if (!CITY.sharedBikes) form.querySelector('[value=lime]').closest('label').remove();
+for (const box of form.querySelectorAll('[name=transit]')) CITY.transit[box.value] ? (box.closest('label').title = CITY.transit[box.value]) : box.closest('label').remove();
+if (!CITY.sharedBikes) $('sources').replaceChildren(...(CITY.credit ? [' Schedules from ', el('a', { href: CITY.credit.url, rel: 'noopener', target: '_blank' }, CITY.credit.name), '.'] : []));
 const choices = () => ({ bike: form.elements.bike.value, transit: [...form.querySelectorAll('[name=transit]:checked')].map((i) => i.value), maxTransfers: form.elements.transfers.value === 'any' ? null : Number(form.elements.transfers.value) });
 {
   const last = saved.read('choices', null);
@@ -203,7 +207,7 @@ function openFilter(button) {
 for (const b of FILTERS) b.addEventListener('click', () => openFilter(b));
 function nameFilters() {
   const { bike, transit, maxTransfers } = choices(), mode = form.elements.when.value;
-  const rides = transit.length === 3 ? 'all transit' : transit.join(', ');
+  const rides = transit.length > 1 && transit.length === Object.keys(CITY.transit).length ? 'all transit' : transit.join(', ');
   const [, month, date] = $('date').value.split('-').map(Number), [hour, minute] = $('time').value.split(':');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: CITY.timeZone }).format(Date.now()) === $('date').value;
   const when = `${mode === 'arrive' ? 'By ' : ''}${today ? '' : `${month}/${date}, `}${hour % 12 || 12}${minute === '00' && !today ? '' : `:${minute}`} ${hour < 12 ? 'AM' : 'PM'}`;

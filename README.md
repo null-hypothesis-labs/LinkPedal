@@ -1,11 +1,12 @@
 # LinkPedal
 Solving Bike Commute
 
-A bike and transit trip planner for Seattle. It tells a rider which station to ride to, how much climbing the train saves, and when to leave.
+A bike and transit trip planner for Seattle, with a first version for the San Francisco Bay Area. It tells a rider which station to ride to, how much climbing the train saves, and when to leave.
 
 ## Status
 - [x] Routing engine: streets, hills, Link and bus schedules, live delays
 - [ ] Answer card (web app): built, not yet used on a real trip
+- [ ] San Francisco: your own bike or e-bike with BART works, buses and ferries are missing
 - [ ] Why this station
 - [ ] Station trouble: elevators and crowding
 - [ ] Ride only, and personal fit
@@ -14,7 +15,7 @@ A bike and transit trip planner for Seattle. It tells a rider which station to r
 ## Folders
 - `engine/`: the routing engine, built on [OpenTripPlanner](https://www.opentripplanner.org/) 2.10.0
 - `web/`: the phone web page and its small server. No packages to install.
-- `ios/`: a small iPhone app around the page, for testing. It builds with Xcode 27.3 and runs in the Simulator. Not tried on a real iPhone yet.
+- `ios/`: a small iPhone app around the page, for testing. It builds with Xcode 27.3 and runs in the Simulator. It also opens on a real iPhone, but hasn't guided a real trip yet.
 
 ## Run the engine
 Needs a Mac with Homebrew and enough memory (tested with 16 GB). The data is about 900 MB and is not stored in this repo.
@@ -101,13 +102,35 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 - "Leave in" includes a minute and a half of spare time to get from the street to the platform or stop. A change always leaves at least 2 minutes on top of the ride between stops. When one bus only changes its number, you stay on, and it isn't counted as a transfer.
 - "Live" shows only when the agency's data is 90 seconds old or less.
 
+## San Francisco
+The same commands with `CITY=san-francisco` in front. The data is about 900 MB more. The engine runs on port 8081 and the page on http://localhost:3001/, so both cities can run at once.
+
+```bash
+CITY=san-francisco engine/get-data.sh
+```
+```bash
+CITY=san-francisco engine/build.sh
+```
+```bash
+CITY=san-francisco engine/start.sh
+```
+
+Then in `web/`, also with `CITY=san-francisco` in front: `npm run places`, `npm run map`, `npm run parking` and `npm start`.
+
+- It covers San Francisco, Oakland and Berkeley, from Millbrae to Richmond and east to Walnut Creek and Hayward.
+- Your own bike or an e-bike, with BART only. No Muni, AC Transit, Caltrain, ferries, shared bikes or elevator outages yet.
+- BART's download link gives the newest schedule, which can start weeks from now. Until then the page says it has no schedules for that date. The schedule for today is on [BART's developer page](https://www.bart.gov/schedules/developers/gtfs).
+- `engine/san-francisco/fix-map.sh` opens stations that the map leaves closed to a bike. At Rockridge the elevator isn't on the map, so its place there is approximate.
+- The engine's hill times are too slow here too, so when no station is close and the ride all the way takes over 90 minutes, it looks up to 75 engine minutes away.
+- Checked with rides and walks between the street and the platforms of all 38 stations in that area, and 16 trips by bike and e-bike. Nobody has ridden one yet.
+
 ## Another city
-What belongs to Seattle on the app's side is in `web/public/city.js`: its name, time zone, map edges and feeds. The engine's side is in `engine/`: the files in `get-data.sh`, the agencies in `build-config.json`, the live feeds in `router-config.json` and the shared bikes in `start.sh`. No second city has been tried yet, and bike share with docks isn't supported.
+The app's side is an entry in `web/lib/city.mjs`: name, time zone, map edges, what runs there and feeds. The engine's side is a case in `engine/get-data.sh` and a folder like `engine/san-francisco/` with the agencies in `build-config.json` and the live feeds in `router-config.json`. Bike share with docks isn't supported.
 
 ## Data sources
 - Map: [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, through [Geofabrik](https://download.geofabrik.de/)
-- Schedules: Sound Transit and King County Metro
-- Live delays: Sound Transit and King County Metro
+- Schedules: Sound Transit, King County Metro and [BART](https://www.bart.gov/schedules/developers/developer-license-agreement)
+- Live delays: Sound Transit, King County Metro and BART
 - Elevator outages: Sound Transit's public alerts
 - Hills: U.S. Geological Survey 3D Elevation Program
 - Shared bikes and scooters: Lime's public feed for Seattle
