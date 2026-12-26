@@ -5,6 +5,7 @@
 const STEEP = 0.07; // counted as steep
 const WALL = 8; // percent over 300 ft: from here on a rider is offered another way
 const ASIDE = [250, 600, 1200]; // metres to each side of the steep part
+const CLOSE = [120, 250]; // the same for a short ride to or from a stop
 const OTHER_WAYS = ['time:1,slope:0,safety:0', 'time:0,slope:1,safety:0', 'time:0,slope:0,safety:1'];
 const STEP = 15, SPAN = 6; // the slope is measured over 6 steps of 15 metres, about 300 ft
 
@@ -47,34 +48,36 @@ export function goneOver(points) {
 }
 
 // The spots to each side of the ride's hardest steep parts.
-function aside(ride) {
+function aside(ride, short) {
   const spots = [];
-  for (const part of ride.steep.parts.slice(0, 2)) {
+  for (const part of ride.steep.parts.slice(0, short ? 1 : 2)) {
     let far = 0, i = 1;
     while (i < ride.points.length - 1 && (far += apart(ride.points[i - 1], ride.points[i])) < (part.from + part.to) / 2) i++;
     const here = ride.points[i], before = ride.points[Math.max(0, i - 4)], after = ride.points[Math.min(ride.points.length - 1, i + 3)];
     const [x, y] = [(after[1] - before[1]) * 75000, (after[0] - before[0]) * 111320], length = Math.hypot(x, y) || 1;
-    for (const metres of ASIDE) for (const side of [metres, -metres]) spots.push({ lat: here[0] + (side * x) / length / 111320, lon: here[1] - (side * y) / length / 75000 });
+    for (const metres of short ? CLOSE : ASIDE) for (const side of [metres, -metres]) spots.push({ lat: here[0] + (side * x) / length / 111320, lon: here[1] - (side * y) / length / 75000 });
   }
   return spots;
 }
 
 // ride: riding all the way. Gives back { ride, gentle }: gentle is null when no other way is worth a line,
 // and the ride itself is swapped when another way is no longer, no higher, less steep and no busier.
-export async function gentler(ride, { from, to, at }, { otp, streets }) {
+// most: the most minutes it may add. short: a ride to or from a stop. It gets fewer tries, so a trip with several stays quick to plan.
+export async function gentler(ride, { from, to, at, most = Math.max(6, ride.minutes * 0.3), short = false }, { otp, streets }) {
   const leg = (o) => o?.legs.length === 1 && o.legs[0].kind === 'bike' ? o.legs[0] : null;
   const first = leg(ride);
   if (!(first?.steep?.top >= WALL)) return { ride, gentle: null };
   const busy = (o) => (o.busyMiles ??= streets.describe(leg(o).points).runs.reduce((n, r) => n + (r.kind === 'busy' ? r.miles : 0), 0));
   const cost = (o) => o.minutes + leg(o).steep.feet * 0.08 + Math.max(0, leg(o).steep.top - 6) * 0.8 + busy(o) * 2;
   const twice = goneOver(first.points);
-  const fair = (o) => leg(o) && o.minutes <= ride.minutes + Math.max(6, ride.minutes * 0.3) && o.climbFt <= ride.climbFt * 1.1 + 30
+  const fair = (o) => leg(o) && o.minutes <= ride.minutes + most && o.climbFt <= ride.climbFt * 1.1 + 30
     && busy(o) <= busy(ride) + 0.3 && goneOver(leg(o).points) <= twice + 20;
-  const through = async (o) => (await Promise.all(aside(leg(o)).map((spot) => otp.rideVia({ stops: [from, streets.toStreet(spot), to], at }).catch(() => null)))).filter(fair);
+  const through = async (o) => (await Promise.all(aside(leg(o), short).map((spot) => otp.rideVia({ stops: [from, streets.toStreet(spot), to], at }).catch(() => null)))).filter(fair);
 
-  const found = (await Promise.all([through(ride), ...OTHER_WAYS.map((way) => otp.rideVia({ stops: [from, to], at, way }).catch(() => null).then((o) => (fair(o) ? [o] : [])))])).flat();
+  // Asked for on its own, the engine can pick another street for a short ride than it did inside the trip.
+  const found = (await Promise.all([through(ride), ...(short ? [undefined, ...OTHER_WAYS] : OTHER_WAYS).map((way) => otp.rideVia({ stops: [from, to], at, way }).catch(() => null).then((o) => (fair(o) ? [o] : [])))])).flat();
   const lead = [ride, ...found].sort((a, b) => cost(a) - cost(b))[0];
-  if (lead !== ride && leg(lead).steep.top >= WALL) found.push(...await through(lead)); // one wall gone, another left
+  if (!short && lead !== ride && leg(lead).steep.top >= WALL) found.push(...await through(lead)); // one wall gone, another left
 
   // The steepest part has to be clearly easier: that's the number on the page.
   const less = (o) => { const s = leg(o).steep, drop = first.steep.top - s.top; return s.feet <= first.steep.feet * 0.8 && (drop >= 3 || (drop >= 2 && s.feet <= first.steep.feet / 2)); };
@@ -83,4 +86,40 @@ export async function gentler(ride, { from, to, at }, { otp, streets }) {
   if (best.minutes <= ride.minutes && best.climbFt <= ride.climbFt && busy(best) <= busy(ride)) return { ride: best, gentle: null };
   best.gentle = true;
   return { ride, gentle: best };
+}
+
+const LITTLE = 2; // minutes. A short ride to or from a stop is swapped without a word, so it may only add this much.
+const CHANGE = 2; // minutes to spare at a change, as in the search
+
+// The short rides of a bus or train trip, each on easier streets where that costs next to nothing. No extra line on the page.
+// usable: is the trip still one we would offer, now that it may leave earlier or arrive later?
+export async function easierRides(trip, { at, usable = () => true }, { otp, streets }) {
+  const first = trip.legs.findIndex((l) => l.kind === 'transit'), last = trip.legs.findLastIndex((l) => l.kind === 'transit');
+  if (first < 0) return trip;
+  // At a change, only the time left over can go to a longer ride.
+  const spare = (i) => {
+    if (i < first || i > last) return LITTLE;
+    let a = i, b = i;
+    while (trip.legs[a].kind !== 'transit') a--;
+    while (trip.legs[b].kind !== 'transit') b++;
+    const between = trip.legs.slice(a + 1, b).reduce((n, l) => n + l.minutes, 0);
+    return Math.min(LITTLE, (trip.legs[b].departAt - trip.legs[a].arriveAt) / 60000 - between - CHANGE);
+  };
+  const legs = await Promise.all(trip.legs.map(async (l, i) => {
+    if (l.kind !== 'bike' || !(l.steep?.top >= WALL)) return l;
+    const [from, to] = [l.points[0], l.points.at(-1)], most = spare(i);
+    if (most < 0) return l;
+    const { ride, gentle } = await gentler({ legs: [l], minutes: l.minutes, climbFt: l.climbFt }, { from: { lat: from[0], lon: from[1] }, to: { lat: to[0], lon: to[1] }, at, most, short: true }, { otp, streets });
+    const other = (gentle ?? ride).legs[0];
+    // It has to start and end where the old one did, or it doesn't meet the stop.
+    if (other === l || apart(other.points[0], from) > 30 || apart(other.points.at(-1), to) > 30) return l;
+    return { ...other, from: l.from, to: l.to };
+  }));
+  // Each ride counts on its own: one that would make the trip too long doesn't take the others with it.
+  for (const i of legs.keys()) {
+    if (legs[i] === trip.legs[i]) continue;
+    const next = { ...trip, ...otp.sumUp(trip.legs.map((l, k) => (k === i ? legs[i] : l))) };
+    if (usable(next)) trip = next;
+  }
+  return trip;
 }

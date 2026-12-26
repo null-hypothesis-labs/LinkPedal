@@ -1,7 +1,7 @@
 // One request in, one recommended plan out.
 import { choose, worthBoarding, felt, BALANCED, EBIKE, LIME } from './choose.mjs';
 import { CITY } from '../public/city.js';
-import { gentler } from './gentle.mjs';
+import { gentler, easierRides } from './gentle.mjs';
 import { bestStops } from './stops.mjs';
 import { brokenStations } from './elevators.mjs';
 import { usefulLimes, minutesOf, LONGEST_WALK } from './walks.mjs';
@@ -87,6 +87,10 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
       if (better !== o) options = options.filter((x) => x === o || same(x) !== same(better)).map((x) => (x === o ? clock(better) : x)); // it may have been found already
     }));
     ({ best, others } = pick());
+  }
+  if (bike === 'bike') {
+    [best, ...others] = await Promise.all([best, ...others].map(async (o) => (!o || o === whole ? o
+      : clock(await easierRides(o, { at, usable }, { otp, streets }).catch((e) => { console.error('Couldn’t look for easier streets:', e.message); return o; })))));
   }
   for (const o of [best, ...others]) if (o?.nextAbout) o.next ??= o.nextAbout;
   if (!best && bike === 'lime') return { problem: NO_LIME };

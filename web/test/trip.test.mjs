@@ -12,7 +12,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { outages, brokenStations, makeElevators } from '../lib/elevators.mjs';
-import { gentler, steepness, goneOver } from '../lib/gentle.mjs';
+import { gentler, easierRides, steepness, goneOver } from '../lib/gentle.mjs';
 import { bestStops } from '../lib/stops.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
 import { along, nextTurn, begin, advance, guide } from '../public/follow.js';
@@ -629,4 +629,23 @@ test('two rides through a street to the side become one, with no turn where they
   assert.deepEqual([one.duration, one.distance, one.toPlace.name], [600, 2000, 'Bell Street']);
   assert.deepEqual(one.elevationProfile.map((e) => e.distance), [0, 1000, 1000, 2000]);
   assert.deepEqual(one.steps.map((s) => s.relativeDirection), ['depart', 'continue']);
+});
+
+test('a short ride to a stop moves to easier streets, if it still meets the bus', async () => {
+  const line = (north) => Array.from({ length: 21 }, (_, i) => [47.6 + north * Math.sin((i / 20) * Math.PI), -122.35 + i * 0.001]);
+  const ride = (minutes, top, north = 0, more = {}) => ({ kind: 'bike', from: 'Origin', to: 'A', minutes, miles: 1, climbFt: 100, dropFt: 0, points: line(north), steep: { top, feet: top * 8, parts: [{ from: 700, to: 800, weight: 1 }] }, ...more });
+  const { sumUp } = makeOtp('');
+  const trip = (...legs) => ({ ...sumUp(legs), next: 'kept' });
+  const ask = (t, other, usable) => easierRides(t, { at: T, usable }, { otp: { sumUp, rideVia: async () => ({ legs: [other], minutes: other.minutes, climbFt: other.climbFt }) }, streets: { toStreet: (p) => p, describe: () => ({ runs: [] }) } });
+  const wall = ride(8, 14, 0), easy = ride(9.5, 6, 0.002, { from: 'Origin', to: 'Destination' });
+
+  const before = await ask(trip(wall, train(20, 40)), easy);
+  assert.deepEqual([before.legs[0].steep.top, before.legs[0].to, before.leaveAt, before.arriveAt, before.next], [6, 'A', at(9), at(40), 'kept'], 'it leaves earlier and still gets on');
+  assert.equal((await ask(trip(wall, train(20, 40)), easy, (o) => o.leaveAt >= at(10))).legs[0], wall, 'too late to leave that early');
+  const after = await ask(trip(train(20, 40), wall), easy);
+  assert.equal(after.arriveAt, at(49.5));
+  assert.equal((await ask(trip(wall, train(20, 40)), ride(11, 6, 0.002))).legs[0], wall, '3 minutes more is too much');
+  assert.equal((await ask(trip(train(20, 40), wall, train(51, 60, { id: 'b' })), easy)).legs[1], wall, 'it would miss the change');
+  assert.equal((await ask(trip(train(20, 40), wall, train(52, 60, { id: 'b' })), easy)).legs[1].steep.top, 6);
+  assert.equal((await ask(trip(wall, train(20, 40)), { ...easy, points: easy.points.map(([a, b]) => [a + 0.001, b]) })).legs[0], wall, 'it ends 100 yards from the stop');
 });
