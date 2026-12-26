@@ -18,8 +18,10 @@
   <div class="tools">
     <button type="button" id="closer" aria-label="Zoom in">+</button>
     <button type="button" id="wider" aria-label="Zoom out">&minus;</button>
-    <button type="button" id="recentre" hidden>Back to me</button>
   </div>
+  <svg id="pin" viewBox="0 0 32 44" aria-hidden="true"><path d="M16 42.5C16 42.5 29 27 29 15.5A13 13 0 0 0 3 15.5C3 27 16 42.5 16 42.5Z"/><circle cx="16" cy="15.5" r="4.5"/></svg>
+  <div id="choosing"><p role="status"></p><button type="button" id="not-here">Cancel</button><button type="button" id="this-spot"></button></div>
+  <button type="button" id="recentre" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 13.5 21l-3-7.5L3 10.5Z"/></svg>Recenter</button>
   <button type="button" id="compass" aria-label="Turn the map north" hidden><svg viewBox="0 0 28 28" aria-hidden="true"><path class="north" d="M14 2 19 14H9Z"/><path d="M14 26 9 14H19Z"/></svg></button>
   <div id="going" hidden>
     <button type="button" id="did" hidden></button>
@@ -50,6 +52,7 @@
       <div class="ends">
         <div class="end">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 21 19H3Z"/></svg>
+          <svg class="spot" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 13.5 20.5l-2.8-7.2L3.5 10.5Z"/></svg>
           <label for="from">From</label>
           <input id="from" type="text" placeholder="From" role="combobox" aria-expanded="false" aria-controls="from-list" aria-autocomplete="list" autocapitalize="off" spellcheck="false" enterkeyhint="search">
           <button type="button" id="locate">Use my location</button>
@@ -57,6 +60,7 @@
         </div>
         <div class="end">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
+          <svg class="spot" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 13.5 20.5l-2.8-7.2L3.5 10.5Z"/></svg>
           <label for="to">To</label>
           <input id="to" type="text" placeholder="To" role="combobox" aria-expanded="false" aria-controls="to-list" aria-autocomplete="list" autocapitalize="off" spellcheck="false" enterkeyhint="search">
           <ul id="to-list" role="listbox" aria-label="Places to go" hidden></ul>

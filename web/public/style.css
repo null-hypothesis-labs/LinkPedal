@@ -21,6 +21,17 @@ button, select, summary { cursor: pointer; }
 #map canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .tools { position: absolute; right: 12px; bottom: 12px; display: flex; background: var(--paper); border-radius: var(--round); overflow: hidden; box-shadow: 0 1px 5px rgb(0 0 0 / .22); }
 .tools button { min-width: 44px; height: 44px; background: none; border: 0; font-weight: 600; font-size: 15px; padding: 0 12px; }
+body:not(.choosing) :is(#pin, #choosing), .choosing #recentre { display: none; }
+#pin { position: absolute; left: calc(50% - 16px); top: calc(50% - 42px); width: 32px; height: 44px; pointer-events: none; fill: var(--accent); stroke: #fff; stroke-width: 2; }
+#pin circle { fill: #fff; stroke: none; }
+#choosing { position: absolute; inset: auto 0 0 0; display: flex; flex-wrap: wrap; gap: 12px 8px; padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--paper); box-shadow: 0 -1px 6px rgb(0 0 0 / .18); }
+#choosing p { flex: 1 0 100%; min-height: 27px; font-size: 20px; font-weight: 600; }
+#choosing button { height: 54px; padding: 0 20px; background: var(--box); border: 0; border-radius: var(--round); font-weight: 600; }
+#choosing #this-spot { flex: 1; background: var(--accent); color: #fff; font-size: 18px; }
+.choosing .tools { bottom: calc(137px + env(safe-area-inset-bottom)); }
+.choosing #compass { bottom: calc(191px + env(safe-area-inset-bottom)); }
+#recentre { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px 0 14px; background: var(--paper); border: 0; border-radius: 24px; font-weight: 600; box-shadow: 0 1px 5px rgb(0 0 0 / .22); }
+#recentre svg { width: 20px; height: 20px; fill: var(--accent); }
 #compass { position: absolute; right: 12px; bottom: 66px; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; background: var(--paper); border: 0; border-radius: 50%; box-shadow: 0 1px 5px rgb(0 0 0 / .22); }
 #compass svg { width: 30px; height: 30px; fill: #b4b8be; }
 #compass .north { fill: var(--accent); }
@@ -42,8 +53,8 @@ button, select, summary { cursor: pointer; }
 #going #did { flex: 1 0 100%; height: 58px; background: var(--ink); color: #fff; font-size: 20px; }
 #going #did[hidden] { display: none; }
 #going #end { background: var(--accent); color: #fff; padding: 0 22px; }
-.going .tools { bottom: calc(88px + env(safe-area-inset-bottom)); }
-.asking .tools { bottom: calc(158px + env(safe-area-inset-bottom)); }
+.going :is(.tools, #recentre) { bottom: calc(88px + env(safe-area-inset-bottom)); }
+.asking :is(.tools, #recentre) { bottom: calc(158px + env(safe-area-inset-bottom)); }
 .going #compass { bottom: calc(142px + env(safe-area-inset-bottom)); }
 .asking #compass { bottom: calc(212px + env(safe-area-inset-bottom)); }
 
@@ -69,6 +80,9 @@ form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding:
 .ends { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .end { position: relative; display: flex; align-items: center; height: 56px; padding-left: 18px; background: var(--box); border-radius: var(--round); }
 .end > svg { flex: none; width: 20px; height: 20px; fill: #fff; stroke: var(--ink); stroke-width: 2.8; }
+.end .spot, .end.mine > svg:not(.spot) { display: none; }
+.end.mine .spot { display: block; fill: var(--link); stroke: var(--link); stroke-width: 2; stroke-linejoin: round; }
+.end.mine input { color: var(--link); }
 .end label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .end input { flex: 1; min-width: 0; height: 100%; border: 0; border-radius: var(--round); background: none; font-size: 19px; font-weight: 600; text-overflow: ellipsis; padding: 0 8px 0 14px; margin-right: 62px; }
 .end input::placeholder { color: var(--quiet); font-weight: 500; opacity: 1; }
@@ -83,6 +97,9 @@ form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding:
 [role=option] em { font-style: normal; font-size: 14px; color: var(--quiet); white-space: nowrap; padding-top: 1px; }
 [role=option][aria-selected=true] { background: var(--box); }
 [role=option] span { grid-column: 1 / -1; font-size: 14px; font-weight: 500; color: var(--quiet); }
+[role=option].other { display: flex; gap: 0; align-items: center; min-height: 48px; padding: 0 18px 0 16px; }
+.other svg { width: 22px; height: 22px; margin-right: 14px; fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linejoin: round; }
+:not(.other) + .other { border-top: 1px solid var(--rule); }
 #form-note { color: #b80019; font-weight: 600; font-size: 15px; }
 #form-note:empty { display: none; }
 a { color: inherit; }
@@ -228,8 +245,8 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
   }
 @media (max-width: 859px) {
   .home #map, .home .credit { display: none; }
-  .going #map { position: fixed; inset: 0; z-index: 10; height: auto; }
-  .going main { visibility: hidden; }
+  :is(.going, .choosing) #map { display: block; position: fixed; inset: 0; z-index: 10; height: auto; }
+  :is(.going, .choosing) main { visibility: hidden; }
   body { display: flex; flex-direction: column; }
   main { display: contents; }
   #home { order: 1; } #map { order: 2; } #answer { order: 3; } .credit { order: 4; }

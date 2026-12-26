@@ -1,6 +1,7 @@
-// A second bike route for a ride with a sudden steep hill: a few minutes longer, but without the wall.
-// The engine weighs the feet climbed, not how steep they are, so it sends a rider up a 17% block to save a minute.
-// So we ask it for other ways: with other settings, and through a street on each side of the steep part.
+// A second bike route that is easier on the legs: less climbing, or without a sudden steep hill, for a few minutes more.
+// With one setting the engine misses flatter ways that take no longer, and it weighs the feet climbed, not how steep they are,
+// so it sends a rider up a 17% block to save a minute. So we ask it for other ways: with other settings, through streets
+// to each side of the steep part, and through spots to each side of the whole ride.
 import { LON_M } from './city.mjs';
 
 const STEEP = 0.07; // counted as steep
@@ -9,6 +10,11 @@ const ASIDE = [250, 600, 1200]; // metres to each side of the steep part
 const CLOSE = [120, 250]; // the same for a short ride to or from a stop
 const QUICKEST = 'time:1,slope:0,safety:0';
 const OTHER_WAYS = [QUICKEST, 'time:0,slope:1,safety:0', 'time:0,slope:0,safety:1'];
+// Picked on 98 Seattle rides: these find nearly all that 24 settings did.
+const FLATTER = [...OTHER_WAYS, 'time:0.4,slope:0.4,safety:0.2', 'time:0.4,slope:0.3,safety:0.3', 'time:0.2,slope:0.8,safety:0', 'time:0,slope:0.2,safety:0.8', 'time:0,slope:0.8,safety:0.2'];
+const LEVEL = 'time:0,slope:0.7,safety:0.3';
+const HILLY = 60, LOWER = [50, 0.85]; // feet: a ride with less climbing has no other way looked for, and how much less another must have: feet, and share
+const ALONG = [0.2, 0.4, 0.6, 0.8], OUT = [0.15, 0.3]; // spots beside the whole ride: how far along, and how far out, in shares of its length
 const STEP = 15, SPAN = 6; // the slope is measured over 6 steps of 15 metres, about 300 ft
 
 // profile: [{distance, elevation}] in metres. top: the steepest 300 ft in percent. feet: the climb on steep ground. parts: where it is, hardest first.
@@ -62,31 +68,54 @@ function aside(ride, short) {
   return spots;
 }
 
-// ride: riding all the way. Gives back { ride, gentle }: gentle is null when no other way is worth a line,
-// and the ride itself is swapped when another way is hardly longer, no higher, less steep and no busier.
+// Spots to each side of the straight line from start to end, for a ride with hills all along.
+function beside(from, to) {
+  const x = (to.lon - from.lon) * LON_M, y = (to.lat - from.lat) * 111320;
+  return ALONG.flatMap((t) => OUT.flatMap((out) => [out, -out].map((side) => ({ lat: from.lat + (y * t + x * side) / 111320, lon: from.lon + (x * t - y * side) / LON_M }))));
+}
+
+// ride: riding all the way. Gives back { ride, gentle }: gentle is null when no other way is worth a line, or 'steep' or 'climb' for what it has less of,
+// and the ride itself is swapped when another way is hardly longer, no higher, no steeper and no busier.
 // most: the most minutes it may add. short: a ride to or from a stop. It gets fewer tries, so a trip with several stays quick to plan.
 export async function gentler(ride, { from, to, at, most = Math.max(6, ride.minutes * 0.3), short = false }, { otp, streets }) {
   const leg = (o) => o?.legs.length === 1 && o.legs[0].kind === 'bike' ? o.legs[0] : null;
-  const first = leg(ride);
-  if (!(first?.steep?.top >= WALL)) return { ride, gentle: null };
-  const busy = (o) => (o.busyMiles ??= streets.describe(leg(o).points).runs.reduce((n, r) => n + (r.kind === 'busy' ? r.miles : 0), 0));
-  const cost = (o) => o.minutes + leg(o).steep.feet * 0.08 + Math.max(0, leg(o).steep.top - 6) * 0.8 + busy(o) * 2;
-  const twice = goneOver(first.points);
-  const fair = (o) => leg(o) && o.minutes <= ride.minutes + most && o.climbFt <= ride.climbFt * 1.1 + 30
-    && busy(o) <= busy(ride) + 0.3 && goneOver(leg(o).points) <= twice + 20;
-  const through = async (o) => (await Promise.all(aside(leg(o), short).map((spot) => otp.rideVia({ stops: [from, streets.toStreet(spot), to], at }).catch(() => null)))).filter(fair);
+  const wall = leg(ride)?.steep?.top >= WALL;
+  if (!leg(ride)?.steep || !(wall || (!short && ride.climbFt >= HILLY))) return { ride, gentle: null };
+  const seen = new Map(); // many settings find the same ride, so each is measured once
+  const measure = (o) => {
+    const { points } = leg(o), key = points.join();
+    if (!seen.has(key)) seen.set(key, { twice: goneOver(points), busy: streets.describe(points).runs.reduce((n, r) => n + (r.kind === 'busy' ? r.miles : 0), 0) });
+    return seen.get(key);
+  };
+  const busy = (o) => measure(o).busy;
+  const cost = (o) => o.minutes + o.climbFt * 0.05 + leg(o).steep.feet * 0.08 + Math.max(0, leg(o).steep.top - 6) * 0.8 + busy(o) * 2;
+  const { twice } = measure(ride), latest = ride.minutes + most;
+  const fair = (o) => leg(o) && o.minutes <= latest && o.climbFt <= ride.climbFt * 1.1 + 30
+    && busy(o) <= busy(ride) + 0.3 && measure(o).twice <= twice + 20;
+  const via = async (spots, way) => (await Promise.all(spots.map((spot) => otp.rideVia({ stops: [from, streets.toStreet(spot), to], at, way }).catch(() => null)))).filter(fair);
+  const through = (o) => via(aside(leg(o), short));
 
   // Asked for on its own, the engine can pick another street for a short ride than it did inside the trip.
-  const found = (await Promise.all([through(ride), ...(short ? [undefined, ...OTHER_WAYS] : OTHER_WAYS).map((way) => otp.rideVia({ stops: [from, to], at, way }).catch(() => null).then((o) => (fair(o) ? [o] : [])))])).flat();
+  const found = (await Promise.all([wall ? through(ride) : [], ...(short ? [undefined, ...OTHER_WAYS] : FLATTER).map((way) => otp.rideVia({ stops: [from, to], at, way }).catch(() => null).then((o) => (fair(o) ? [o] : [])))])).flat();
   const lead = [ride, ...found].sort((a, b) => cost(a) - cost(b))[0];
   if (!short && lead !== ride && leg(lead).steep.top >= WALL) found.push(...await through(lead)); // one wall gone, another left
 
-  // The steepest part has to be clearly easier: that's the number on the page.
-  const less = (o) => { const s = leg(o).steep, drop = first.steep.top - s.top; return s.feet <= first.steep.feet * 0.8 && (drop >= 3 || (drop >= 2 && s.feet <= first.steep.feet / 2)); };
-  const best = found.filter(less).sort((a, b) => cost(a) - cost(b))[0];
+  const easiest = (list) => list.sort((a, b) => cost(a) - cost(b))[0];
+  // Another way that is as quick and as calm but easier is simply the better ride.
+  const better = (o, than) => o.minutes <= than.minutes + 0.5 && o.climbFt <= than.climbFt && busy(o) <= busy(than) + 0.05 && leg(o).steep.top <= leg(than).steep.top + 0.5 && cost(o) <= cost(than) - 1;
+  const swap = () => { const next = easiest(found.filter((o) => better(o, ride))); if (next) ride = next; };
+  // It has to be clearly easier in one of the numbers on the page: the steepest part, or the feet climbed.
+  const less = (o) => {
+    const [s, was] = [leg(o).steep, leg(ride).steep], drop = was.top - s.top;
+    if (was.top >= WALL && s.feet <= was.feet * 0.8 && (drop >= 3 || (drop >= 2 && s.feet <= was.feet * 0.6))) return 'steep';
+    return ride.climbFt - o.climbFt >= LOWER[0] && o.climbFt <= ride.climbFt * LOWER[1] && drop >= -1 ? 'climb' : null;
+  };
+  const pick = () => easiest(found.filter((o) => o !== ride && fair(o) && less(o)));
+  swap();
+  if (!short && !pick()) { found.push(...await via(beside(from, to), LEVEL)); swap(); }
+  const best = pick();
   if (!best) return { ride, gentle: null };
-  if (best.minutes <= ride.minutes + 0.5 && best.climbFt <= ride.climbFt && busy(best) <= busy(ride)) return { ride: best, gentle: null };
-  best.gentle = true;
+  best.gentle = less(best);
   return { ride, gentle: best };
 }
 

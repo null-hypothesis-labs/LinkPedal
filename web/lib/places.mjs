@@ -1,6 +1,6 @@
 // Place search over the local index. Nothing the rider types leaves this server.
 import { readFileSync } from 'node:fs';
-import { CITY } from './city.mjs';
+import { CITY, LON_M } from './city.mjs';
 
 const SHORT = {
   street: 'st', avenue: 'ave', boulevard: 'blvd', road: 'rd', drive: 'dr', place: 'pl', court: 'ct', lane: 'ln',
@@ -32,12 +32,13 @@ export function near(a, b, max) {
 
 export function makeSearch(tsv) {
   const vocabulary = new Set();
-  const named = [], byNumber = new Map();
+  const named = [], byNumber = new Map(), spots = [];
   const note = (list) => { for (const w of list) vocabulary.add(w); return list; };
   for (const line of tsv.split('\n')) {
     if (!line) continue;
     const [name, detail, kind, lat, lon, rank, alias = ''] = line.split('\t');
     const place = { name, detail, kind, lat: +lat, lon: +lon };
+    spots.push(place);
     if (kind === 'Address') {
       const [number, ...street] = words(name);
       const entry = { place, name: note(street), rest: note(words(detail)) };
@@ -70,7 +71,7 @@ export function makeSearch(tsv) {
   const best = (fit, list) => list.reduce((m, w) => Math.max(m, fit.get(w) ?? 0), 0);
 
   // from: the other end of the trip, so the closest branch of a chain comes first.
-  return function search(query, from = CITY.centre, limit = 6) {
+  function search(query, from = CITY.centre, limit = 6) {
     const typed = words(query);
     if (!typed.length) return [];
     const joined = typed.join(' '), squashed = typed.join('');
@@ -111,7 +112,21 @@ export function makeSearch(tsv) {
     }
     const whole = found.filter((f) => !f[2]);
     return (whole.length ? whole : found).sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, place]) => place);
-  };
+  }
+  return Object.assign(search, { nameOf: (at) => nameOf(spots, at) });
+}
+
+// What to call a spot picked on the map: the address or corner by it, or the closest place.
+export function nameOf(spots, { lat, lon }) {
+  const best = { by: null, near: null }, far = { by: 60, near: 400 }; // metres
+  for (const p of spots) {
+    const y = (p.lat - lat) * 111320, x = (p.lon - lon) * LON_M;
+    if (Math.abs(y) > far.near) continue;
+    const metres = Math.hypot(x, y), kind = p.kind === 'Address' || p.kind === 'Corner' ? 'by' : 'near';
+    if (metres < far[kind] && p.kind !== 'Street' && p.kind !== 'Neighborhood') { best[kind] = p; far[kind] = metres; }
+  }
+  const found = best.by ?? best.near;
+  return found ? { name: best.by ? found.name : `Near ${found.name}`, detail: found.detail } : { name: 'Spot on the map', detail: '' };
 }
 
 export const loadSearch = (file) => makeSearch(readFileSync(file, 'utf8'));

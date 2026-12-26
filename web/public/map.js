@@ -43,7 +43,7 @@ export function createMap(box) {
   const g = canvas.getContext('2d');
   let [cx, cy] = project(CITY.centre.lat, CITY.centre.lon), scale = 0.0075;
   let turn = 0, cos = 1, sin = 0, eye = 0.5; // how far the map is turned, and how far down the screen its middle sits
-  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, going = false, bend = null, goal = null, limes = null, pickups = [], racks = [], moved = () => {}, turned = () => {}, told = 0, following = false;
+  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, going = false, bend = null, goal = null, limes = null, pickups = [], racks = [], moved = () => {}, settled = () => {}, turned = () => {}, told = 0, following = false;
   const tiles = new Map();
   const redraw = () => { if (!drawing) { drawing = true; requestAnimationFrame(() => { drawing = false; draw(); }); } };
 
@@ -346,7 +346,7 @@ export function createMap(box) {
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!following) moved(); nearer(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), ...spot(e)); }, { passive: false });
   canvas.addEventListener('dblclick', (e) => nearer(2, ...spot(e)));
 
-  let framed = null, sized = false;
+  let framed = null, home = null, sized = false; // home: what was last shown whole, to come back to
   function frame(points, pad = 34, above = 26, below = 50) { // leaves room for the buttons
     if (!points.length || !W) return;
     swinging++; face(0); eye = 0.5; // the whole trip is shown with north up
@@ -354,7 +354,7 @@ export function createMap(box) {
     for (const [x, y] of points) { w = Math.min(w, x); e = Math.max(e, x); n = Math.min(n, y); s = Math.max(s, y); }
     scale = Math.min(0.3, (W - pad * 2) / Math.max(1, e - w), (H - above - below) / Math.max(1, s - n));
     cx = (w + e) / 2; cy = (n + s) / 2 + (below - above) / 2 / scale;
-    clampView(); redraw();
+    clampView(); redraw(); home = points; settled();
   }
   new ResizeObserver(() => {
     if (!box.clientWidth) return; // the home page hides the map on a phone
@@ -384,11 +384,13 @@ export function createMap(box) {
     zoom: (by) => nearer(by, W / 2, H * eye),
     faceNorth,
     whenTurned(fn) { turned = fn; },
-    whenMoved(fn) { moved = () => { framed = null; fn(); }; },
+    // away: the map is moved by hand, and there's a trip to come back to. back: the whole trip is in view again.
+    whenMoved(away, back) { moved = () => { framed = null; away(Boolean(home)); }; settled = back; },
+    showTrip() { if (home) { flatten(); frame(framed = home); } },
     setEnds(from, to) {
       ends = [from && flat(from), to && flat(to)];
       const both = going ? [] : ends.filter(Boolean);
-      if (both.length === 2) frame(framed = both); else if (both.length) { framed = null; [cx, cy] = both[0]; scale = 0.05; clampView(); }
+      if (both.length === 2) frame(framed = both); else if (both.length) { framed = home = null; [cx, cy] = both[0]; scale = 0.05; clampView(); }
       redraw();
     },
     setTrip(option, ways = []) {
@@ -421,8 +423,10 @@ export function createMap(box) {
     },
     setLimes(list) { limes = list && list.map(([lat, lon, scooter]) => [...project(lat, lon), scooter]); circleLimes(); redraw(); },
     setRacks(list) { racks = list.map((s) => project(s.lat, s.lon)); redraw(); },
-    showSpot([lat, lon]) { flatten(); framed = null; [cx, cy] = project(lat, lon); scale = 0.42; clampView(); redraw(); },
+    showSpot([lat, lon]) { flatten(); framed = null; [cx, cy] = project(lat, lon); scale = 0.42; clampView(); redraw(); moved(); },
     showAll() { flatten(); if (trip) frame(framed = [...trip.legs.flatMap((l) => l.line), ...ends.filter(Boolean)]); },
+    // One spot in the middle of the screen, for picking a place.
+    lookAt(place) { flatten(); framed = null; if (place) [cx, cy] = flat(place); scale = place ? 0.42 : Math.max(scale, 0.05); clampView(); redraw(); },
     view: () => ({ at: unproject(cx, cy), scale, turn }),
   };
 }

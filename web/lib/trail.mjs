@@ -48,6 +48,6 @@ export async function alongTrail(ride, gentle, { from, to, at, bike }, { otp, st
   const best = rides.map(({ o }) => o).filter(fair).sort((a, b) => cost(a) - cost(b))[0];
   gentle = await gentle; // still being looked for while this was
   if (!best || (leg(gentle) && on(gentle, 'path') > on(best, 'path') - MORE)) return { ride, trail: null };
-  if (best.minutes <= ride.minutes && best.climbFt <= ride.climbFt) return { ride: best, trail: null };
+  if (best.minutes <= ride.minutes + 0.5 && best.climbFt <= ride.climbFt + 5) return { ride: best, trail: null };
   return { ride, trail: best };
 }

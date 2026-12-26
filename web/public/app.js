@@ -42,24 +42,26 @@ function remember(place) {
 }
 
 // ---- Where from, where to ----
+const PIN = 'M12 21.5C12 21.5 19 13.7 19 8.7A7 7 0 0 0 5 8.7C5 13.7 12 21.5 12 21.5ZM12 6.3A2.4 2.4 0 1 0 12 11.1A2.4 2.4 0 1 0 12 6.3', MINE = 'M20.5 3.5 13.5 20.5l-2.8-7.2L3.5 10.5Z';
 const chosen = { from: null, to: null };
 const note = (text) => { $('form-note').textContent = text; };
 const onResults = () => !document.body.classList.contains('home');
 let here = null; // where the rider is, once they've allowed it
-const showEnds = () => map.setEnds(chosen.from, chosen.to);
+const placed = (p) => (p?.lat === undefined ? null : p); // “My location” can stand in the box before the phone has been asked where that is
+const showEnds = () => map.setEnds(placed(chosen.from), placed(chosen.to));
 
 function picker(id) {
   const input = $(id), list = $(`${id}-list`), other = id === 'to' ? 'from' : 'to';
-  let places = [], active = -1, asked = 0, timer;
+  let rows = [], active = -1, asked = 0, timer; // rows: what a tap on each line of the list does
   const recent = () => saved.read('recent', []).filter((p) => p.name !== chosen[other]?.name || p.detail !== chosen[other].detail);
   // Distances run from the start of the trip, or from where the rider is. Without either there are none.
-  const nearTo = () => (id === 'to' ? chosen.from ?? here : here ?? chosen.to);
+  const nearTo = () => (id === 'to' ? placed(chosen.from) ?? here : here ?? placed(chosen.to));
 
   function close() { list.hidden = true; active = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
   function set(place) {
     clearTimeout(timer); asked++;
     chosen[id] = place;
-    input.value = place?.name ?? '';
+    input.value = place?.name ?? ''; input.parentElement.classList.toggle('mine', Boolean(place?.mine));
     close(); showEnds();
   }
   function pick(place) {
@@ -75,13 +77,20 @@ function picker(id) {
   // Nearest first. The best match is the one marked, so Enter takes it wherever it stands.
   function show(found, mark) {
     const from = nearTo(), far = new Map(from && found.map((p) => [p, milesApart(from, p)]));
-    places = from ? [...found].sort((a, b) => far.get(a) - far.get(b)) : found;
-    list.replaceChildren(...places.map((p, i) => el('li', { role: 'option', id: `${id}-${i}`, 'aria-selected': 'false', onclick: () => pick(p) },
-      el('b', {}, p.name), from && el('em', {}, distance(far.get(p))), el('span', {}, !p.detail ? p.kind : !/^\d/.test(p.detail) && places.some((q) => q !== p && q.name === p.name) ? `${p.kind}, ${p.detail}` : p.detail))));
-    list.hidden = !places.length;
-    input.setAttribute('aria-expanded', String(places.length > 0));
+    const places = from ? [...found].sort((a, b) => far.get(a) - far.get(b)) : found;
+    const more = [!chosen.from?.mine && !chosen.to?.mine && ['My location', MINE, pickMine], ['Choose on the map', PIN, () => { input.blur(); chooseOnMap(id); }]].filter(Boolean);
+    rows = [...places.map((p) => () => pick(p)), ...more.map(([, , go]) => go)];
+    const row = (i, ...parts) => el('li', { role: 'option', id: `${id}-${i}`, 'aria-selected': 'false', onclick: rows[i] }, ...parts);
+    list.replaceChildren(...places.map((p, i) => row(i, el('b', {}, p.name), from && el('em', {}, distance(far.get(p))), el('span', {}, !p.detail ? p.kind : !/^\d/.test(p.detail) && places.some((q) => q !== p && q.name === p.name) ? `${p.kind}, ${p.detail}` : p.detail))),
+      ...more.map(([name, icon], i) => { const li = row(places.length + i, svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: icon })), el('b', {}, name)); li.className = 'other'; return li; }));
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
     active = -1;
     if (places.length && mark) highlight(places.indexOf(found[0]));
+  }
+  async function pickMine() {
+    note('');
+    try { pick(await locate()); } catch (error) { note(error.message); }
   }
   async function find(e, takeFirst) {
     const turn = ++asked, text = input.value.trim();
@@ -94,19 +103,51 @@ function picker(id) {
       note(found.length ? '' : `Nothing called “${text}” around ${CITY.name}. Try the street address.`);
     } catch (error) { if (turn === asked) note(error.message); }
   }
-  input.addEventListener('input', () => { chosen[id] = null; highlight(-1); clearTimeout(timer); timer = setTimeout(find, 120); });
-  input.addEventListener('focus', () => { input.select(); if (!input.value) show(recent(), false); whereAmI(); });
+  input.addEventListener('input', () => { chosen[id] = null; input.parentElement.classList.remove('mine'); highlight(-1); clearTimeout(timer); timer = setTimeout(find, 120); });
+  input.addEventListener('focus', () => { input.select(); show(recent(), false); whereAmI(); });
   list.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the typing going, or an iPhone closes the list before the tap lands
   input.addEventListener('blur', () => { close(); if (onResults() && !chosen[id]) set(trip[id]); }); // left half typed: put the trip's place back
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !chosen[id] && input.value.trim() && active < 0) { e.preventDefault(); clearTimeout(timer); find(null, true); return; } // Enter always searches
     if (list.hidden) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); highlight((active + (e.key === 'ArrowDown' ? 1 : -1) + places.length) % places.length); }
-    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(places[active]); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); highlight((Math.max(active, e.key === 'ArrowDown' ? -1 : 0) + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length); }
+    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); rows[active](); }
     else if (e.key === 'Escape') close();
   });
   return { pick, set };
 }
+// Picking a place on the map: the pin stays in the middle, and the map moves under it.
+let choosing = null, naming;
+function chooseOnMap(id) {
+  choosing = { id, place: null };
+  document.body.classList.add('choosing');
+  $('this-spot').textContent = id === 'from' ? 'Start here' : 'Go here';
+  map.lookAt(placed(chosen[id]) ?? here ?? placed(chosen[id === 'to' ? 'from' : 'to']));
+  $('choosing').firstElementChild.textContent = '';
+  nameSpot(); $('this-spot').focus({ preventScroll: true });
+}
+// The spot's name comes once the map stands still.
+function nameSpot() {
+  const mine = choosing;
+  clearTimeout(naming);
+  naming = setTimeout(async () => {
+    const [lat, lon] = map.view().at, name = await post('/api/near', { at: { lat, lon } }).catch(() => null);
+    const now = map.view().at;
+    if (choosing !== mine || now[0] !== lat || now[1] !== lon) return;
+    mine.place = { lat, lon, kind: '', detail: '', name: 'Spot on the map', ...name };
+    $('choosing').firstElementChild.textContent = mine.place.name;
+  }, 200);
+}
+function doneChoosing(take) {
+  const { id, place } = choosing, [lat, lon] = map.view().at;
+  choosing = null; clearTimeout(naming);
+  document.body.classList.remove('choosing');
+  if (take) pickers[id].pick(place && place.lat === lat && place.lon === lon ? place : { lat, lon, kind: '', detail: '', name: 'Spot on the map' });
+  else if (onResults()) map.showTrip(); else showEnds();
+}
+$('this-spot').addEventListener('click', () => doneChoosing(true));
+$('not-here').addEventListener('click', () => doneChoosing(false));
+addEventListener('keydown', (e) => { if (choosing && e.key === 'Escape') doneChoosing(false); });
 const pickers = { from: picker('from'), to: picker('to') };
 // The page moves only after the tap that ended the typing has landed, so the button under the finger doesn't slide away.
 $('form').addEventListener('focusin', (e) => { if (e.target.getAttribute('role') === 'combobox') document.body.classList.add('typing'); });
@@ -126,9 +167,21 @@ function locate() {
   return new Promise((ok, bad) => {
     const no = () => bad(new Error('We couldn’t get your location. Type your start instead.'));
     if (!navigator.geolocation) return no();
-    navigator.geolocation.getCurrentPosition(({ coords }) => ok(here = { name: 'My location', detail: '', kind: '', lat: coords.latitude, lon: coords.longitude, mine: true }), no, WHERE);
+    navigator.geolocation.getCurrentPosition(({ coords }) => ok(here = { name: 'My location', detail: '', kind: '', lat: coords.latitude, lon: coords.longitude, mine: true, seen: Date.now() }), no, WHERE);
   });
 }
+// The start is where the rider is, unless they change it. The phone asks for their location only when a trip needs it.
+async function startHere() {
+  if (!navigator.geolocation) return;
+  const allowed = await navigator.permissions?.query({ name: 'geolocation' }).catch(() => null);
+  if (allowed?.state === 'denied' || chosen.from || $('from').value) return;
+  const mine = { name: 'My location', detail: '', kind: '', mine: true }, { north, south, east, west } = CITY.box;
+  pickers.from.set(mine);
+  if (allowed?.state !== 'granted') return;
+  const found = await locate().catch(() => null);
+  if (chosen.from === mine && found) pickers.from.set(found.lat < north && found.lat > south && found.lon < east && found.lon > west ? found : null); // far from this city, it's no help as a start
+}
+startHere();
 // If the rider has allowed their location before, it's read quietly for the distances. This never asks for it.
 async function whereAmI() {
   const allowed = await navigator.permissions?.query({ name: 'geolocation' }).catch(() => null);
@@ -223,7 +276,17 @@ function replan() {
   for (const id of ['from', 'to']) if (!chosen[id]) pickers[id].set(trip[id]); // half typed: keep the trip's place
   ask();
 }
-function ask() {
+async function ask() {
+  for (const id of ['from', 'to']) {
+    const mine = chosen[id];
+    if (!mine?.mine || Date.now() - mine.seen < 120000) continue;
+    $('go').disabled = true; $('go').textContent = 'Finding you…';
+    const found = await locate().catch(() => placed(mine));
+    $('go').disabled = false; $('go').textContent = 'Plan the ride';
+    if (chosen[id] !== mine) return; // changed meanwhile
+    pickers[id].set(found);
+    if (!found) { note('We couldn’t get your location. Type it instead.'); return $(id).focus(); }
+  }
   if (!chosen.from) { note('Pick where you’re starting from the list.'); return $('from').focus(); }
   if (!chosen.to) { note('Pick where you’re going from the list.'); return $('to').focus(); }
   const mode = form.elements.when.value;
@@ -237,8 +300,8 @@ const shown = () => (trip && trip.open !== null ? trip.ways[trip.open] : null);
 let ticking, refreshing;
 const hills = new Map(); // the hills skipped, by station pair
 
-// The pick comes first, then the rest from best to worst.
-const waysOf = (result) => [result.best, ...[...result.others, result.ride, result.gentle, result.trail].filter(Boolean).sort((a, b) => a.effort - b.effort)].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
+// The pick comes first, then the rest from best to worst. When the pick is to ride, that's the easiest way to ride.
+const waysOf = (result) => [result.bestIsRide && result.gentle?.effort < result.best.effort ? result.gentle : result.best, ...[...result.others, result.ride, result.gentle, result.trail].filter(Boolean).sort((a, b) => a.effort - b.effort)].filter((x, i, list) => x && list.findIndex((y) => y === x || (y && key(y) === key(x))) === i);
 let asking = 0;
 async function findTrip(ask) {
   const turn = ++asking, stay = onResults();
@@ -473,14 +536,15 @@ function drawBar(o) {
     if (left < taken + 6) label.style.visibility = 'hidden'; else taken = right;
   });
 }
+const EASIER = { steep: 'Less steep', climb: 'Less climbing' };
 // One row for each way. Tap it and the details open inside it.
 function way(x, i) {
-  const open = trip.open === i, name = isRide(x) ? `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} all the way${x.gentle ? ', less steep' : ''}${x.trail ? `, ${x.trail}` : ''}` : `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
+  const open = trip.open === i, name = isRide(x) ? `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} all the way${x.gentle ? `, ${EASIER[x.gentle].toLowerCase()}` : ''}${x.trail ? `, ${x.trail}` : ''}` : `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
   return el('li', { class: open && 'open' },
     el('button', { type: 'button', id: `way-${i}`, 'aria-expanded': String(open), 'aria-controls': open && 'details', onclick: () => toggle(i) },
       el('span', { class: 'visually-hidden' }, `${name}, `), el('span', { class: 'when' }, el('strong', {}, duration(x.minutes)), ' ', el('span', { id: `clock-${i}`, class: 'clock' }, rowClock(x, Date.now()))), tinyHill(x, heightRange(trip.ways)),
       signs(x), el('span', { class: 'up' }, slope(UP), feet(x.climbFt), el('span', { class: 'visually-hidden' }, ' uphill')),
-      (x.gentle || x.trail) && el('span', { class: 'gentle', 'aria-hidden': 'true' }, x.trail ?? 'Less steep'),
+      (x.gentle || x.trail) && el('span', { class: 'gentle', 'aria-hidden': 'true' }, x.trail ?? EASIER[x.gentle]),
       x.elevators?.length > 0 && el('span', { class: 'broken' }, `Elevator out at ${x.elevators.join(' and ')}`)),
     open && el('div', { id: 'details' }, ...details(x)));
 }
@@ -558,9 +622,9 @@ $('wider').addEventListener('click', () => map.zoom(1 / 1.7));
 // The map follows the rider until they slide or twist it. The compass turns it north, or back to the way they're going.
 let northUp = saved.read('north', false), movedAt = 0;
 const LOOK = 10000; // on the bike, with hands on the bars, the map comes back by itself after this long
-map.whenMoved(() => { centred = false; movedAt = Date.now(); $('recentre').hidden = !going; });
+map.whenMoved((away) => { if (choosing) nameSpot(); centred = false; movedAt = Date.now(); $('recentre').hidden = !(going || away); }, () => { if (!going) $('recentre').hidden = true; });
 function backToMe() { centred = true; $('recentre').hidden = true; drawRider(); }
-$('recentre').addEventListener('click', () => { if (going?.spot) guideNow(); backToMe(); });
+$('recentre').addEventListener('click', () => { if (!going) { map.showTrip(); return; } if (going.spot) guideNow(); backToMe(); });
 function showCompass(turn) {
   $('compass').hidden = !going && Math.abs(Math.sin(turn / 2)) < 0.01;
   $('compass').firstElementChild.style.transform = `rotate(${-turn}rad)`;
@@ -589,7 +653,7 @@ function start() {
   }, (e) => { if (going) { going.blocked = e.code === 1; guideNow(); } }, { ...WHERE, maximumAge: 2000 });
   going.timer = setInterval(guideNow, 1000);
   document.body.classList.add('going');
-  $('going').hidden = false; showCompass(map.view().turn);
+  $('going').hidden = false; $('recentre').hidden = true; showCompass(map.view().turn);
   keepAwake(); showSound(); guideNow();
   $('end').focus({ preventScroll: true });
 }

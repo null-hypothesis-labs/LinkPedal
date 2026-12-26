@@ -55,6 +55,7 @@ export function makeServer({ search, otp, feedTimes, limes, streets, racks, elev
     '/api/search': async ({ text, near }) => ({
       places: search(String(text ?? '').slice(0, 100), near && inArea(readPoint(near)) ? readPoint(near) : undefined),
     }),
+    '/api/near': async ({ at }) => search.nameOf(readPoint(at)),
     '/api/plan': ({ from, to, when, bike, transit, maxTransfers }) => plan({
       from: readPoint(from), to: readPoint(to), when: readWhen(when), bike: readBike(bike), transit: readTransit(transit), transfers: [0, 1, 2, 3].includes(maxTransfers) ? maxTransfers : Infinity,
     }, { otp, feedTimes, streets, racks, elevators, stations }),

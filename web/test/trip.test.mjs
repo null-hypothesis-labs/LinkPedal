@@ -6,7 +6,7 @@ import { setTimes, retime, brokenTransfer, parts, itinerary } from '../public/tr
 import { felt, choose, worthBoarding } from '../lib/choose.mjs';
 import { fromCity } from '../lib/time.mjs';
 import { headerTime } from '../lib/feeds.mjs';
-import { makeSearch } from '../lib/places.mjs';
+import { makeSearch, nameOf } from '../lib/places.mjs';
 import { climbFeet, dropFeet, hillLine, oneRide, toOption, stopNumber, lineName, rideMinutes, howToRide, makeOtp, readLegId, writeLegId } from '../lib/otp.mjs';
 import { parkingSpot, makeParking } from '../lib/parking.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -764,6 +764,20 @@ test('a ride with a wall gets a second way, unless it’s much longer, much busi
   assert.deepEqual([swapped.ride.minutes, swapped.gentle], [39, null], 'better in every way, so it takes the ride’s place');
   const flat = way(40, 5, { points: line(0) });
   assert.deepEqual(await ask(flat, way(41, 1)), { ride: flat, gentle: null }, 'no wall, no second way');
+  const long = way(40, 6, { points: line(0) }), lower = (climbFt, minutes = 44, top = 6) => ask(long, way(minutes, top, { climbFt }));
+  assert.equal((await lower(200)).gentle.gentle, 'climb', '100 ft less, for 4 minutes');
+  assert.equal((await ask(steep, way(44, 8))).gentle.gentle, 'steep');
+  assert.equal((await lower(270)).gentle, null, 'hardly less climbing');
+  assert.equal((await lower(200, 44, 9)).gentle, null, 'less climbing, but on a much steeper street');
+  assert.equal((await lower(200, 40)).ride.climbFt, 200, 'no longer and lower, so it takes the ride’s place');
+});
+
+test('a spot on the map is named after the address or corner by it, or the closest place', () => {
+  const spot = (name, kind, lat, lon) => ({ name, kind, lat, lon, detail: 'Seattle' });
+  const spots = [spot('100 Pine Street', 'Address', 47.6, -122.3), spot('Pine Street', 'Street', 47.6002, -122.3), spot('Big Park', 'Park', 47.602, -122.3)];
+  assert.equal(nameOf(spots, { lat: 47.6003, lon: -122.3 }).name, '100 Pine Street');
+  assert.equal(nameOf(spots, { lat: 47.6015, lon: -122.3 }).name, 'Near Big Park');
+  assert.equal(nameOf(spots, { lat: 47.7, lon: -122.3 }).name, 'Spot on the map');
 });
 
 // Goes east, then around a block to the north, and on east. Or straight on.
