@@ -555,8 +555,23 @@ const startButton = (o) => navigator.geolocation && (leavingNow() || (o.leaveAt 
   && el('button', { type: 'button', class: 'start', onclick: start }, 'Start');
 $('closer').addEventListener('click', () => map.zoom(1.7));
 $('wider').addEventListener('click', () => map.zoom(1 / 1.7));
-map.whenMoved(() => { centred = false; $('recentre').hidden = !going; });
-$('recentre').addEventListener('click', () => { centred = true; $('recentre').hidden = true; if (going?.spot) guideNow(); drawRider(); });
+// The map follows the rider until they slide or twist it. The compass turns it north, or back to the way they're going.
+let northUp = saved.read('north', false), movedAt = 0;
+const LOOK = 10000; // on the bike, with hands on the bars, the map comes back by itself after this long
+map.whenMoved(() => { centred = false; movedAt = Date.now(); $('recentre').hidden = !going; });
+function backToMe() { centred = true; $('recentre').hidden = true; drawRider(); }
+$('recentre').addEventListener('click', () => { if (going?.spot) guideNow(); backToMe(); });
+function showCompass(turn) {
+  $('compass').hidden = !going && Math.abs(Math.sin(turn / 2)) < 0.01;
+  $('compass').firstElementChild.style.transform = `rotate(${-turn}rad)`;
+  $('compass').setAttribute('aria-label', going && centred && northUp ? 'Turn the map the way I’m going' : 'Turn the map north');
+}
+map.whenTurned(showCompass);
+$('compass').addEventListener('click', () => {
+  if (!going || !centred) { map.faceNorth(); return; }
+  northUp = !northUp; saved.write('north', northUp);
+  showCompass(map.view().turn); drawRider();
+});
 
 function start() {
   if (going) return;
@@ -574,7 +589,7 @@ function start() {
   }, (e) => { if (going) { going.blocked = e.code === 1; guideNow(); } }, { ...WHERE, maximumAge: 2000 });
   going.timer = setInterval(guideNow, 1000);
   document.body.classList.add('going');
-  $('going').hidden = false;
+  $('going').hidden = false; showCompass(map.view().turn);
   keepAwake(); showSound(); guideNow();
   $('end').focus({ preventScroll: true });
 }
@@ -586,7 +601,7 @@ function stopGoing() {
   globalThis.speechSynthesis?.cancel();
   document.body.classList.remove('going', 'asking');
   $('going').hidden = $('turn').hidden = $('recentre').hidden = true;
-  map.setHere(null); map.showAll();
+  map.setHere(null); map.showAll(); showCompass(0);
 }
 $('end').addEventListener('click', stopGoing);
 $('did').addEventListener('click', () => {
@@ -664,6 +679,7 @@ function guideNow() {
   going.did = m.did?.[1]; $('did').hidden = !m.did; $('did').textContent = m.did?.[0] ?? '';
   document.body.classList.toggle('asking', Boolean(m.did));
   if (m.stamp && m.say) speak(m.stamp, m.say); else if (m.stamp) going.said = m.stamp;
+  if (!centred && view.leg?.kind === 'bike' && going.move?.speed > 2 && now - movedAt > LOOK) backToMe();
   if (turned) drawRider(); // a new part of the trip can begin with no new location, as underground
   // Off the route: find a new way from here. A rider already on a Lime is left to steer back, since a new plan would start with a walk to another one.
   if (going.stray?.kind === 'off' && going.stray.sure && now - going.rerouted > 12000 && !view.leg.lime) reroute();
@@ -674,7 +690,7 @@ function drawRider() {
   const { leg, p, kind, metres, corner, goal } = going.view, turning = kind === 'turn' && metres < 400 && !going.finding;
   const inTunnel = kind === 'exit' && goal && Date.now() - going.spotAt > 20000;
   const here = inTunnel ? { ...goal, heading: null } : goal && kind !== 'move' ? { ...going.spot, heading: going.move.course } : !leg || leg.kind === 'transit' ? { ...going.spot, heading: null } : pose(leg, p, going.move);
-  map.ride({ ...here, follow: centred, near: Boolean(goal) || kind === 'park' || (turning && metres < 110), goal, corner: turning ? piece(leg, corner - 20, corner + 20) : null });
+  map.ride({ ...here, follow: centred, north: northUp, near: Boolean(goal) || kind === 'park' || (turning && metres < 110), goal, corner: turning ? piece(leg, corner - 20, corner + 20) : null });
 }
 async function reroute(asked = false) {
   const mine = going;

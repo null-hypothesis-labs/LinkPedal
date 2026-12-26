@@ -89,6 +89,7 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 - A ride of under 2 minutes between two buses or trains is shown as a change, not a ride. Its time still counts, and navigation still guides you there.
 - A bar and a hill chart, both drawn to scale by time, with feet up, feet down and the hill a train or bus carries you over.
 - "Start" guides you through the trip while the page is open: the next turn, when to wait, how many stops are left and where to get off, on screen and aloud. In the Link tunnel it goes by the clock. If you leave the route it finds a new way.
+- The map turns with two fingers, or with the right mouse button. The compass turns it north again. On a ride, it switches between north up and the way you're going. After you look around, the map comes back to you by itself while you're cycling.
 - It follows the changes between riding and transit. A Lime counts as parked once you stop and walk on, not while you're still looking for a spot. Then it points to a station entrance (the elevator, where the agency lists one and you have your own bike), waits with you, counts the stops, says which entrance to leave by, and ends at the bike racks. One button settles what a phone can't tell, like "Parked" or "On board".
 
 ## Putting it on a server

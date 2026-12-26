@@ -43,7 +43,7 @@ export function createMap(box) {
   const g = canvas.getContext('2d');
   let [cx, cy] = project(CITY.centre.lat, CITY.centre.lon), scale = 0.0075;
   let turn = 0, cos = 1, sin = 0, eye = 0.5; // how far the map is turned, and how far down the screen its middle sits
-  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, going = false, bend = null, goal = null, limes = null, pickups = [], racks = [], moved = () => {};
+  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, going = false, bend = null, goal = null, limes = null, pickups = [], racks = [], moved = () => {}, turned = () => {}, told = 0, following = false;
   const tiles = new Map();
   const redraw = () => { if (!drawing) { drawing = true; requestAnimationFrame(() => { drawing = false; draw(); }); } };
 
@@ -237,6 +237,7 @@ export function createMap(box) {
   let ends = [null, null], choices = [];
 
   function draw() {
+    if (turn !== told) turned(told = turn);
     const ratio = Math.min(devicePixelRatio || 1, 2);
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.fillStyle = C.land; g.fillRect(0, 0, W, H);
@@ -269,7 +270,7 @@ export function createMap(box) {
     const hold = (c, a, b, half) => (b - a < half * 2 ? (a + b) / 2 : Math.min(b - half, Math.max(a + half, c))); // stay on the map we have
     cx = hold(cx, x0, x1, W / 2 / scale); cy = hold(cy, y0, y1, H / 2 / scale);
   }
-  const flatten = () => { glide = null; going = false; own = 1; face(0); eye = 0.5; }; // north up again
+  const flatten = () => { glide = null; going = following = false; swinging++; own = 1; face(0); eye = 0.5; }; // north up again
   function zoom(by, px, py) {
     const [ux, uy] = under(px, py);
     scale = Math.min(MAX, Math.max(MIN, scale * by));
@@ -279,29 +280,76 @@ export function createMap(box) {
     redraw();
   }
   const slide = (dx, dy) => { cx -= (dx * cos - dy * sin) / scale; cy -= (dy * cos + dx * sin) / scale; if (!going) clampView(); };
+  // Turns the map by this much around a spot on the screen, which stays where it is.
+  function spin(by, px, py) {
+    const [ux, uy] = under(px, py);
+    face(turn + by);
+    const [nx, ny] = under(px, py);
+    cx += ux - nx; cy += uy - ny;
+    if (!going) clampView();
+    redraw();
+  }
+  let swinging = 0;
+  function faceNorth() { // swings round, so it's clear what moved
+    const mine = ++swinging, began = performance.now(), from = Math.atan2(sin, cos);
+    glide = null;
+    const step = () => {
+      if (mine !== swinging) return;
+      const t = calm.matches ? 1 : Math.min(1, (performance.now() - began) / 250);
+      spin(from * (1 - t) - turn, W / 2, H / 2);
+      if (t < 1) requestAnimationFrame(step);
+    };
+    step();
+  }
+  // While the map follows a rider, a pinch only changes how close it is. Sliding or twisting it lets go of the rider.
+  function nearer(by, px, py) {
+    if (!following) { zoom(by, px, py); return; }
+    const was = own;
+    own = Math.min(3, Math.max(0.2, own * by)); glide = null;
+    zoom(own / was, ...at(here.x, here.y));
+  }
+  const letGo = () => { glide = null; following = false; swinging++; moved(); };
+  const TWIST = 0.2, SLIDE = 36; // how far two fingers go before a pinch counts as a twist or a slide: radians and pixels
   const fingers = new Map();
+  let down = [0, 0], grip = null; // where the last finger landed, and two fingers down: how far they've twisted and moved since
   const spot = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, spot(e)); });
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, down = spot(e)); grip = null; });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointermove', (e) => {
     if (!fingers.has(e.pointerId)) return;
     const was = [...fingers.values()], now = spot(e);
     const old = fingers.get(e.pointerId);
     fingers.set(e.pointerId, now);
-    if (fingers.size === 1) { glide = null; slide(now[0] - old[0], now[1] - old[1]); redraw(); } else if (fingers.size === 2) {
+    if (fingers.size === 1) {
+      if (following && Math.hypot(now[0] - down[0], now[1] - down[1]) < 10) return; // a touch, or the first finger of a pinch
+      letGo();
+      if (e.buttons === 2 || e.ctrlKey) spin((old[0] - now[0]) / 150, W / 2, H / 2); // a mouse turns the map with the right button
+      else { slide(now[0] - old[0], now[1] - old[1]); redraw(); }
+    } else if (fingers.size === 2) {
       const next = [...fingers.values()], gap = ([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mid = ([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const lean = ([a, b]) => Math.atan2(b[1] - a[1], b[0] - a[0]), by = swing(0, lean(next) - lean(was), 1);
       const [mx, my] = mid(next), [ox, oy] = mid(was);
-      glide = null; slide(mx - ox, my - oy);
+      grip ??= { twist: 0, x: ox, y: oy, turning: false, free: !following };
+      grip.twist += by; grip.turning ||= Math.abs(grip.twist) > TWIST;
+      grip.free ||= grip.turning || Math.hypot(mx - grip.x, my - grip.y) > SLIDE;
+      if (!grip.free) { nearer(gap(next) / gap(was), mx, my); return; }
+      letGo(); slide(mx - ox, my - oy);
+      if (grip.turning) spin(-by, mx, my);
       zoom(gap(next) / gap(was), mx, my);
     }
-    moved();
   });
-  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, (e) => fingers.delete(e.pointerId));
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); moved(); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), ...spot(e)); }, { passive: false });
-  canvas.addEventListener('dblclick', (e) => zoom(2, ...spot(e)));
+  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, (e) => {
+    fingers.delete(e.pointerId);
+    if (grip?.turning && Math.abs(Math.atan2(sin, cos)) < 0.12) faceNorth(); // so close to north that it's meant to be
+    grip = null;
+  });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!following) moved(); nearer(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), ...spot(e)); }, { passive: false });
+  canvas.addEventListener('dblclick', (e) => nearer(2, ...spot(e)));
 
   let framed = null, sized = false;
   function frame(points, pad = 34, above = 26, below = 50) { // leaves room for the buttons
     if (!points.length || !W) return;
+    swinging++; face(0); eye = 0.5; // the whole trip is shown with north up
     let [w, n, e, s] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const [x, y] of points) { w = Math.min(w, x); e = Math.max(e, x); n = Math.min(n, y); s = Math.max(s, y); }
     scale = Math.min(0.3, (W - pad * 2) / Math.max(1, e - w), (H - above - below) / Math.max(1, s - n));
@@ -328,12 +376,14 @@ export function createMap(box) {
     if (t < 1 && performance.now() - glide.drawn < 30) { requestAnimationFrame(glideOn); return; } // 30 pictures a second is smooth enough, and kinder to the battery
     glide.drawn = performance.now();
     here = { x: mix(from.x, to.x, t), y: mix(from.y, to.y, t), heading: to.heading === null ? null : swing(from.heading ?? to.heading, to.heading, t) };
-    if (follow) { [cx, cy] = [mix(from.cx, to.x, t), mix(from.cy, to.y, t)]; face(swing(from.turn, to.heading ?? 0, t)); scale = mix(from.scale, to.scale, t); eye = mix(from.eye, to.heading === null ? 0.5 : 0.68, t); }
+    if (follow) { [cx, cy] = [mix(from.cx, to.x, t), mix(from.cy, to.y, t)]; face(swing(from.turn, to.turn, t)); scale = mix(from.scale, to.scale, t); eye = mix(from.eye, to.eye, t); }
     draw();
     if (t < 1) requestAnimationFrame(glideOn); else glide = null;
   }
   return {
-    zoom: (by) => { if (going) own = Math.min(3, Math.max(0.2, own * by)); glide = null; zoom(by, W / 2, H * eye); },
+    zoom: (by) => nearer(by, W / 2, H * eye),
+    faceNorth,
+    whenTurned(fn) { turned = fn; },
     whenMoved(fn) { moved = () => { framed = null; fn(); }; },
     setEnds(from, to) {
       ends = [from && flat(from), to && flat(to)];
@@ -359,12 +409,14 @@ export function createMap(box) {
     setHere(position) { flatten(); bend = goal = null; here = position && { x: flat(position)[0], y: flat(position)[1], heading: null }; redraw(); },
     // goal is a place to walk to, like a station door.
     // A rider on the move. heading is in radians clockwise from north, turn the corner ahead as [lat, lon] pairs, near when it's close.
-    ride({ lat, lon, heading = null, near = false, corner = null, goal: place = null, follow }) {
+    // north keeps the map still under them. Otherwise it turns so that the way they're going is up.
+    ride({ lat, lon, heading = null, near = false, corner = null, goal: place = null, follow, north = false }) {
       const [x, y] = project(lat, lon), first = !going || !here;
       going = true; goal = place && project(place.lat, place.lon); bend = corner?.length > 1 ? corner.map((p) => project(...p)) : null;
-      if (follow) framed = null;
+      following = follow;
+      if (follow) { framed = null; swinging++; }
       const now = here ?? { x, y, heading };
-      glide = { from: { ...now, cx, cy, turn, scale, eye, far: first || Math.hypot(now.x - x, now.y - y) > 500 }, to: { x, y, heading, scale: Math.min(MAX, (near ? 0.75 : 0.45) * own) }, began: performance.now(), drawn: 0, follow };
+      glide = { from: { ...now, cx, cy, turn, scale, eye, far: first || Math.hypot(now.x - x, now.y - y) > 500 }, to: { x, y, heading, turn: north ? 0 : heading ?? 0, eye: north || heading === null ? 0.5 : 0.68, scale: Math.min(MAX, (near ? 0.75 : 0.45) * own) }, began: performance.now(), drawn: 0, follow };
       glideOn();
     },
     setLimes(list) { limes = list && list.map(([lat, lon, scooter]) => [...project(lat, lon), scooter]); circleLimes(); redraw(); },
