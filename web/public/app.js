@@ -78,7 +78,7 @@ function picker(id) {
   function show(found, mark) {
     const from = nearTo(), far = new Map(from && found.map((p) => [p, milesApart(from, p)]));
     const places = from ? [...found].sort((a, b) => far.get(a) - far.get(b)) : found;
-    const more = [!chosen.from?.mine && !chosen.to?.mine && ['My location', MINE, pickMine], ['Choose on the map', PIN, () => { input.blur(); chooseOnMap(id); }]].filter(Boolean);
+    const more = [!chosen[other]?.mine && ['My location', MINE, pickMine], ['Choose on the map', PIN, () => { input.blur(); chooseOnMap(id); }]].filter(Boolean);
     rows = [...places.map((p) => () => pick(p)), ...more.map(([, , go]) => go)];
     const row = (i, ...parts) => el('li', { role: 'option', id: `${id}-${i}`, 'aria-selected': 'false', onclick: rows[i] }, ...parts);
     list.replaceChildren(...places.map((p, i) => row(i, el('b', {}, p.name), from && el('em', {}, distance(far.get(p))), el('span', {}, !p.detail ? p.kind : !/^\d/.test(p.detail) && places.some((q) => q !== p && q.name === p.name) ? `${p.kind}, ${p.detail}` : p.detail))),
@@ -90,6 +90,7 @@ function picker(id) {
   }
   async function pickMine() {
     note('');
+    if (chosen[id]?.mine) return pick(chosen[id]); // changed their mind: it was set already
     try { pick(await locate()); } catch (error) { note(error.message); }
   }
   async function find(e, takeFirst) {
@@ -104,9 +105,10 @@ function picker(id) {
     } catch (error) { if (turn === asked) note(error.message); }
   }
   input.addEventListener('input', () => { chosen[id] = null; input.parentElement.classList.remove('mine'); highlight(-1); clearTimeout(timer); timer = setTimeout(find, 120); });
-  input.addEventListener('focus', () => { input.select(); show(recent(), false); whereAmI(); });
+  // “My location” steps aside for typing, and comes back if nothing was typed. Other places stay, selected, so they can be changed or typed over.
+  input.addEventListener('focus', () => { if (chosen[id]?.mine) { input.value = ''; input.parentElement.classList.remove('mine'); } input.select(); show(recent(), false); whereAmI(); });
   list.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the typing going, or an iPhone closes the list before the tap lands
-  input.addEventListener('blur', () => { close(); if (onResults() && !chosen[id]) set(trip[id]); }); // left half typed: put the trip's place back
+  input.addEventListener('blur', () => { close(); if (chosen[id]?.mine) set(chosen[id]); else if (onResults() && !chosen[id]) set(trip[id]); }); // left half typed: put the trip's place back
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !chosen[id] && input.value.trim() && active < 0) { e.preventDefault(); clearTimeout(timer); find(null, true); return; } // Enter always searches
     if (list.hidden) return;
@@ -278,6 +280,7 @@ function replan() {
 }
 async function ask() {
   for (const id of ['from', 'to']) {
+    $(id).blur(); // an iPhone keeps the box open when a button is tapped
     const mine = chosen[id];
     if (!mine?.mine || Date.now() - mine.seen < 120000) continue;
     $('go').disabled = true; $('go').textContent = 'Finding you…';
