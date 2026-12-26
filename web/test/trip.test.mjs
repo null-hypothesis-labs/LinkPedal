@@ -17,7 +17,7 @@ import { gentler, straighter, loops, easierRides, steepness, goneOver } from '..
 import { alongTrail, trailsInReach } from '../lib/trail.mjs';
 import { bestStops } from '../lib/stops.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
-import { along, nextTurn, begin, advance, guide } from '../public/follow.js';
+import { along, nextTurn, begin, advance, guide, facing, piece, callout, motion, stray, pose } from '../public/follow.js';
 import { project, unproject, decodeLine } from '../public/geo.js';
 import { plan } from '../lib/plan.mjs';
 import { EBIKE, LIME } from '../lib/choose.mjs';
@@ -298,6 +298,55 @@ test('navigation says when a bus is missed, will be missed, or the rider is off 
   assert.equal(guide(o, { leg: 0, aboard: false }, [47.601, -122.3], at(8)).late.line, '1 Line');
   assert.equal(guide(o, { leg: 0, aboard: false }, [47.601, -122.3], at(4)).late, null);
   assert.equal(guide(o, { leg: 0, aboard: false }, [47.605, -122.29], at(4)).kind, 'lost');
+});
+
+// North for 1 km, then east for 1 km, with a quick left 40 metres after the corner.
+const EAST = 0.001 / Math.cos((47.61 * Math.PI) / 180);
+const corner = () => ({ kind: 'bike', to: 'B', minutes: 6, points: [...Array.from({ length: 10 }, (_, i) => [47.601 + i * 0.001, -122.3]), ...Array.from({ length: 9 }, (_, i) => [47.61, -122.3 + (i + 1) * EAST])], steps: [
+  { turn: 'depart', street: 'Pine', miles: 0.3, at: [47.601, -122.3] }, { turn: 'continue', street: 'Pine North', miles: 0.322, at: [47.605, -122.3] },
+  { turn: 'right', street: '', miles: 0.025, at: [47.61, -122.3] }, { turn: 'left', street: 'Oak', miles: 0.55, at: [47.61, -122.3 + 0.4 * EAST] }] });
+
+test('going straight on isn’t a turn, and two quick turns are told together', () => {
+  const leg = corner(), turn = nextTurn(leg, along(leg, [47.603, -122.3]));
+  assert.deepEqual([turn.step.turn, turn.toward, turn.then.step.street], ['right', 'Oak', 'Oak']);
+  assert.ok(Math.abs(turn.metres - 779) < 5, String(turn.metres));
+  assert.ok(Math.abs(facing(leg, 500)) < 0.01 && Math.abs(facing(leg, 1200) - Math.PI / 2) < 0.02);
+  const bend = piece(leg, turn.corner - 20, turn.corner + 20);
+  assert.ok(bend[0][0] < 47.61 && bend.at(-1)[1] > -122.3 && bend.length >= 3);
+});
+
+test('each turn is called far off, soon, and just before it, and once each', () => {
+  let call = null;
+  const said = [];
+  for (let metres = 600; metres > 8; metres -= 5) { call = callout(call, { key: 'a', metres, speed: 5 }); if (call.say) said.push(metres); }
+  assert.deepEqual(said, [600, 100, 30]);
+  assert.deepEqual([callout(call, { key: 'b', metres: 40, speed: 5 }).stage, callout(call, { key: 'b', metres: 150, speed: 5 }).stage], [3, 2]);
+});
+
+test('a missed turn is noticed in about five seconds, and one bad location isn’t', () => {
+  const leg = corner();
+  const ride = (spots) => { let move = null, away = null, last = null; return spots.map((spot, i) => {
+    move = motion(move, { latitude: spot[0], longitude: spot[1], accuracy: 6, heading: null, speed: null }, i * 1000);
+    const p = along(leg, spot, last); last = { at: p.at, course: move.course }; away = stray(away, p, leg, move);
+    return { ...away, p, move };
+  }); };
+  const north = (from, n) => Array.from({ length: n }, (_, i) => [from + i * 0.000045, -122.3]); // 5 metres a second
+  const missed = ride(north(47.609, 40)), corners = missed.findIndex((m) => m.move.spot[0] >= 47.61), noticed = missed.findIndex((m) => m.sure);
+  assert.ok(noticed > corners && noticed - corners <= 7, `${noticed - corners} seconds`);
+  assert.equal(missed[noticed].kind, 'off');
+  const jumpy = north(47.603, 20); jumpy[10] = [47.6035, -122.2994];
+  assert.ok(!ride(jumpy).some((m) => m.sure));
+  const back = ride(north(47.603, 20).reverse());
+  assert.equal(back.find((m) => m.sure).kind, 'back');
+  const [lat, lon] = [47.605, -122.29993], shown = pose(leg, along(leg, [lat, lon]), { spot: [lat, lon], course: 0, speed: 5 });
+  assert.ok(Math.abs(shown.lon + 122.3) < 1e-6 && Math.abs(shown.heading) < 0.01, 'drawn on the route while following it');
+});
+
+test('a turn that keeps the street’s name is still a turn', () => {
+  const step = (relativeDirection, streetName, distance, bogusName = false) => ({ relativeDirection, streetName, distance, bogusName, latitude: 47.6, longitude: -122.3 });
+  const o = toOption({ legs: [{ mode: 'bicycle', duration: 600, distance: 900, fromPlace: { name: 'Origin' }, toPlace: { name: 'Destination' }, expectedStartTime: new Date(at(0)).toISOString(), expectedEndTime: new Date(at(10)).toISOString(),
+    steps: [step('depart', 'Trail', 100), step('continue', 'Trail', 100), step('right', 'Trail', 300), step('slightlyLeft', 'Trail', 8), step('left', 'path', 50, true), step('left', 'path', 342, true)] }] }, () => false);
+  assert.deepEqual(o.legs[0].steps.map((s) => [s.turn, s.street, Boolean(s.stay)]), [['depart', 'Trail', false], ['right', 'Trail', true], ['left', '', false], ['left', '', false]]);
 });
 
 test('a motor makes climbs quicker, but no ride averages over 12 mph or gets slower', () => {

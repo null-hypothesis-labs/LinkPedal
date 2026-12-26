@@ -41,7 +41,8 @@ export function createMap(box) {
   box.prepend(canvas);
   const g = canvas.getContext('2d');
   let [cx, cy] = project(CITY.centre.lat, CITY.centre.lon), scale = 0.0075;
-  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, limes = null, pickups = [], racks = [], moved = () => {};
+  let turn = 0, cos = 1, sin = 0, eye = 0.5; // how far the map is turned, and how far down the screen its middle sits
+  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, going = false, bend = null, limes = null, pickups = [], racks = [], moved = () => {};
   const tiles = new Map();
   const redraw = () => { if (!drawing) { drawing = true; requestAnimationFrame(() => { drawing = false; draw(); }); } };
 
@@ -54,10 +55,12 @@ export function createMap(box) {
     }
     return tiles.get(key);
   }
-  const sx = (x) => (x - cx) * scale + W / 2, sy = (y) => (y - cy) * scale + H / 2;
+  const face = (angle) => { turn = angle; cos = Math.cos(angle); sin = Math.sin(angle); };
+  const at = (x, y) => { const a = (x - cx) * scale, b = (y - cy) * scale; return [a * cos + b * sin + W / 2, b * cos - a * sin + H * eye]; };
+  const under = (px, py) => { const a = (px - W / 2) / scale, b = (py - H * eye) / scale; return [cx + a * cos - b * sin, cy + b * cos + a * sin]; };
 
   function layer(parts) { // parts: [[prepared, originX, originY]]
-    const each = (fn) => { for (const [p, ox, oy] of parts) { g.save(); g.translate(sx(ox), sy(oy)); g.scale(scale, scale); fn(p); g.restore(); } };
+    const each = (fn) => { for (const [p, ox, oy] of parts) { g.save(); g.translate(...at(ox, oy)); g.rotate(-turn); g.scale(scale, scale); fn(p); g.restore(); } };
     each((p) => { g.fillStyle = C.park; g.fill(p.park, 'evenodd'); });
     each((p) => { g.fillStyle = C.water; g.fill(p.water, 'evenodd'); });
     const line = (type, color, extra = 0, dash = []) => {
@@ -98,18 +101,18 @@ export function createMap(box) {
           if (l > long) { long = l; best = [x + steps[i] / 2, y + steps[i + 1] / 2, Math.atan2(steps[i + 1], steps[i])]; }
           x += steps[i]; y += steps[i + 1];
         }
-        const px = best && sx(best[0]), py = best && sy(best[1]);
-        if (!best || long * scale < name.length * 3.2 || px < 0 || px > W || py < 0 || py > H) continue;
+        if (!best || long * scale < name.length * 3.2) continue;
+        const [px, py] = at(best[0], best[1]);
+        if (px < 0 || px > W || py < 0 || py > H) continue;
         if (seen.get(name)?.some(([a, b]) => Math.hypot(a - px, b - py) < 260)) continue;
-        let angle = best[2];
-        if (angle > Math.PI / 2) angle -= Math.PI; else if (angle < -Math.PI / 2) angle += Math.PI;
+        const lean = best[2] - turn, angle = Math.atan(Math.tan(lean)); // the right way up, however the map is turned
         if (label(name.replace(/\bNortheast\b/, 'NE').replace(/\bNorthwest\b/, 'NW').replace(/\bSoutheast\b/, 'SE').replace(/\bSouthwest\b/, 'SW').replace(/\bAvenue\b/, 'Ave').replace(/\bStreet\b/, 'St'), px, py, 12, { angle, color: '#4a4d52', weight: 500 })) seen.set(name, [...(seen.get(name) ?? []), [px, py]]);
       }
     }
   }
   function route(points, from, to) {
     g.beginPath();
-    for (let i = from; i <= to; i++) { const x = sx(points[i][0]), y = sy(points[i][1]); if (i === from) g.moveTo(x, y); else g.lineTo(x, y); }
+    for (let i = from; i <= to; i++) { const [x, y] = at(...points[i]); if (i === from) g.moveTo(x, y); else g.lineTo(x, y); }
   }
   // Limes to choose from where a trip picks one up. The circle starts small and grows until there are a few in it.
   let circles = [];
@@ -122,12 +125,12 @@ export function createMap(box) {
   }
   function drawLimes() {
     for (const c of circles) {
-      g.beginPath(); g.arc(sx(c.x), sy(c.y), Math.max(14, c.r * scale), 0, 7); g.fillStyle = 'rgba(195, 240, 0, .28)'; g.fill(); g.strokeStyle = '#8fb300'; g.lineWidth = 1.5; g.stroke();
+      g.beginPath(); g.arc(...at(c.x, c.y), Math.max(14, c.r * scale), 0, 7); g.fillStyle = 'rgba(195, 240, 0, .28)'; g.fill(); g.strokeStyle = '#8fb300'; g.lineWidth = 1.5; g.stroke();
     }
     if (scale < 0.05) return; // too small to tell apart
     const near = scale > 0.2, size = (near ? 20 : 8) / scale, r = near ? 11 : 4.5, seen = new Set();
     for (const [ux, uy, scooter] of circles.flatMap((c) => c.limes)) {
-      const x = sx(ux), y = sy(uy);
+      const [x, y] = at(ux, uy);
       const cell = `${Math.floor(ux / size)}_${Math.floor(uy / size)}`; // tied to the ground, so dots don't jump as the map moves
       if (seen.has(cell)) continue;
       seen.add(cell);
@@ -140,7 +143,7 @@ export function createMap(box) {
     if (scale < 0.12) return;
     g.font = '700 12px "Avenir Next", Avenir, "Segoe UI", Roboto, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const [ux, uy] of racks) {
-      const x = sx(ux), y = sy(uy);
+      const [x, y] = at(ux, uy);
       g.beginPath(); g.roundRect(x - 8.5, y - 8.5, 17, 17, 3); g.fillStyle = '#1040d8'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke();
       g.fillStyle = '#fff'; g.fillText('P', x, y + 0.5);
     }
@@ -169,17 +172,17 @@ export function createMap(box) {
       }
     }
     for (const { at: [x, y], name } of trip.stops) {
-      g.beginPath(); g.arc(sx(x), sy(y), 6.5, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
+      g.beginPath(); g.arc(...at(x, y), 6.5, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
     }
   }
   function marks(from, to) { // a triangle to start and two rings to finish, as on an orienteering map
-    if (from) { const x = sx(from[0]), y = sy(from[1]); g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 11, y + 8); g.lineTo(x - 11, y + 8); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.lineJoin = 'miter'; g.stroke(); }
-    if (to) { const x = sx(to[0]), y = sy(to[1]); g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke(); g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.stroke(); }
+    if (from) { const [x, y] = at(...from); g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 11, y + 8); g.lineTo(x - 11, y + 8); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.lineJoin = 'miter'; g.stroke(); }
+    if (to) { const [x, y] = at(...to); g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke(); g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.stroke(); }
   }
   function lineSigns() { // the line's number, halfway along it
     for (const l of trip.legs) {
       if (l.kind !== 'transit' || l.line.length < 2) continue;
-      const seen = l.line.map(([x, y]) => [sx(x), sy(y)]), long = seen.reduce((n, p, i) => n + (i ? Math.hypot(p[0] - seen[i - 1][0], p[1] - seen[i - 1][1]) : 0), 0);
+      const seen = l.line.map((p) => at(...p)), long = seen.reduce((n, p, i) => n + (i ? Math.hypot(p[0] - seen[i - 1][0], p[1] - seen[i - 1][1]) : 0), 0);
       let left = long / 2, i = 1;
       for (; i < seen.length - 1; i++) { const d = Math.hypot(seen[i][0] - seen[i - 1][0], seen[i][1] - seen[i - 1][1]); if (d > left) break; left -= d; }
       const [x, y] = seen[i];
@@ -193,17 +196,36 @@ export function createMap(box) {
   }
   // Stop names go beside, above or below the stop, wherever there's room.
   function stopNames() {
-    const spots = [...ends.filter(Boolean).map(([x, y]) => [sx(x), sy(y), 14, 14]), ...trip.stops.map(({ at: [x, y] }) => [sx(x), sy(y), 8, 8])];
+    const spots = [...ends.filter(Boolean).map((p) => [...at(...p), 14, 14]), ...trip.stops.map((s) => [...at(...s.at), 8, 8])];
     taken.push(...spots);
     lineSigns();
     const done = new Set();
     for (const { at: [ux, uy], name } of trip.stops) {
       if (done.has(name)) continue;
-      const x = sx(ux), y = sy(uy);
+      const [x, y] = at(ux, uy);
       g.font = `700 14px ${FONT}`;
       const w = g.measureText(name).width / 2;
       if ([[x + w + 15, y], [x - w - 15, y], [x, y - 20], [x, y + 20], [x + w * 0.7, y - 20], [x - w * 0.7, y + 20]].some(([a, b]) => a - w > 4 && a + w < W - 4 && b > 10 && b < H - 10 && label(name, a, b, 14, { weight: 700 }))) done.add(name);
     }
+  }
+  // The next turn, drawn on the street: a white arrow that follows the corner.
+  function drawBend() {
+    const seen = bend.map((p) => at(...p)), [x, y] = seen.at(-1);
+    let i = seen.length - 2;
+    while (i > 0 && Math.hypot(x - seen[i][0], y - seen[i][1]) < 8) i--;
+    const lean = Math.atan2(y - seen[i][1], x - seen[i][0]);
+    const head = (size, on) => { g.beginPath(); for (const [a, b] of [[on, 0], [-size, size], [-size, -size]]) g.lineTo(x + a * Math.cos(lean) - b * Math.sin(lean), y + a * Math.sin(lean) + b * Math.cos(lean)); g.closePath(); };
+    const shaft = () => { g.beginPath(); for (const [a, b] of seen) g.lineTo(a, b); };
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = INK;
+    shaft(); g.lineWidth = 12; g.stroke(); head(10, 14); g.lineWidth = 6; g.stroke(); g.fill();
+    g.strokeStyle = g.fillStyle = '#fff'; shaft(); g.lineWidth = 6; g.stroke(); head(10, 14); g.fill();
+  }
+  // The rider: an arrow pointing the way they're going, or a dot when that isn't known.
+  function drawHere() {
+    g.save(); g.translate(...at(here.x, here.y)); g.beginPath();
+    if (here.heading === null) g.arc(0, 0, 7.5, 0, 7);
+    else { g.rotate(here.heading - turn); g.moveTo(0, -17); g.lineTo(13, 14); g.lineTo(0, 7); g.lineTo(-13, 14); g.closePath(); }
+    g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.lineWidth = 7; g.stroke(); g.fillStyle = INK; g.fill(); g.restore();
   }
   let ends = [null, null], choices = [];
 
@@ -215,8 +237,8 @@ export function createMap(box) {
     taken.length = 0;
     const parts = [];
     if (scale >= FAR) {
-      const x0 = Math.floor((cx - W / 2 / scale) / UNITS), x1 = Math.floor((cx + W / 2 / scale) / UNITS);
-      const y0 = Math.floor((cy - H / 2 / scale) / UNITS), y1 = Math.floor((cy + H / 2 / scale) / UNITS);
+      const corners = [under(0, 0), under(W, 0), under(0, H), under(W, H)], reach = (i, pick) => Math.floor(pick(...corners.map((c) => c[i])) / UNITS);
+      const x0 = reach(0, Math.min), x1 = reach(0, Math.max), y0 = reach(1, Math.min), y1 = reach(1, Math.max);
       let ready = true;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const t = tile(x, y); if (t) parts.push([t, x * UNITS, y * UNITS]); else ready = false; }
       if (!ready && far) layer([[far, ...far.origin]]);
@@ -225,14 +247,12 @@ export function createMap(box) {
     if (limes) drawLimes();
     drawRacks();
     if (trip) drawTrip(); else drawChoices();
-    marks(...ends);
-    if (here) {
-      const x = sx(here[0]), y = sy(here[1]);
-      g.beginPath(); g.arc(x, y, 9, 0, 7); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(x, y, 6, 0, 7); g.fillStyle = INK; g.fill();
-    }
+    if (bend) drawBend();
+    marks(going ? null : ends[0], ends[1]);
+    if (here) drawHere();
     if (trip) stopNames();
     if (scale > 0.09) streetNames(parts);
-    if (far) for (const [name, rank, x, y] of far.places) if (rank === 0 ? scale < 0.05 : rank === 1 ? scale > 0.007 && scale < 0.2 : scale > 0.014 && scale < 0.2) label(name, sx(x), sy(y), rank ? 13 : 17, { weight: rank ? 500 : 700, color: rank ? '#4a4d52' : INK });
+    if (far) for (const [name, rank, x, y] of far.places) if (rank === 0 ? scale < 0.05 : rank === 1 ? scale > 0.007 && scale < 0.2 : scale > 0.014 && scale < 0.2) label(name, ...at(x, y), rank ? 13 : 17, { weight: rank ? 500 : 700, color: rank ? '#4a4d52' : INK });
   }
 
   function clampView() {
@@ -241,12 +261,16 @@ export function createMap(box) {
     const hold = (c, a, b, half) => (b - a < half * 2 ? (a + b) / 2 : Math.min(b - half, Math.max(a + half, c))); // stay on the map we have
     cx = hold(cx, x0, x1, W / 2 / scale); cy = hold(cy, y0, y1, H / 2 / scale);
   }
+  const flatten = () => { glide = null; going = false; own = 1; face(0); eye = 0.5; }; // north up again
   function zoom(by, px, py) {
-    const ux = cx + (px - W / 2) / scale, uy = cy + (py - H / 2) / scale;
+    const [ux, uy] = under(px, py);
     scale = Math.min(MAX, Math.max(MIN, scale * by));
-    cx = ux - (px - W / 2) / scale; cy = uy - (py - H / 2) / scale;
-    clampView(); redraw();
+    const [nx, ny] = under(px, py);
+    cx += ux - nx; cy += uy - ny;
+    if (!going) clampView();
+    redraw();
   }
+  const slide = (dx, dy) => { cx -= (dx * cos - dy * sin) / scale; cy -= (dy * cos + dx * sin) / scale; if (!going) clampView(); };
   const fingers = new Map();
   const spot = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, spot(e)); });
@@ -255,10 +279,10 @@ export function createMap(box) {
     const was = [...fingers.values()], now = spot(e);
     const old = fingers.get(e.pointerId);
     fingers.set(e.pointerId, now);
-    if (fingers.size === 1) { cx -= (now[0] - old[0]) / scale; cy -= (now[1] - old[1]) / scale; clampView(); redraw(); } else if (fingers.size === 2) {
+    if (fingers.size === 1) { glide = null; slide(now[0] - old[0], now[1] - old[1]); redraw(); } else if (fingers.size === 2) {
       const next = [...fingers.values()], gap = ([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mid = ([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       const [mx, my] = mid(next), [ox, oy] = mid(was);
-      cx -= (mx - ox) / scale; cy -= (my - oy) / scale;
+      glide = null; slide(mx - ox, my - oy);
       zoom(gap(next) / gap(was), mx, my);
     }
     moved();
@@ -286,12 +310,26 @@ export function createMap(box) {
   }).observe(box);
 
   const flat = (p) => project(p.lat, p.lon);
+  // Following a rider: each new place is reached with a short slide, so the map doesn't jump once a second.
+  let glide = null, own = 1; // own: the rider's own zoom, from the + and - buttons
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const mix = (a, b, t) => a + (b - a) * t, swing = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+  function glideOn() {
+    if (!glide) return;
+    const { from, to, began, follow } = glide, t = calm.matches || from.far ? 1 : Math.min(1, (performance.now() - began) / 600);
+    if (t < 1 && performance.now() - glide.drawn < 30) { requestAnimationFrame(glideOn); return; } // 30 pictures a second is smooth enough, and kinder to the battery
+    glide.drawn = performance.now();
+    here = { x: mix(from.x, to.x, t), y: mix(from.y, to.y, t), heading: to.heading === null ? null : swing(from.heading ?? to.heading, to.heading, t) };
+    if (follow) { [cx, cy] = [mix(from.cx, to.x, t), mix(from.cy, to.y, t)]; face(swing(from.turn, to.heading ?? 0, t)); scale = mix(from.scale, to.scale, t); eye = mix(from.eye, to.heading === null ? 0.5 : 0.68, t); }
+    draw();
+    if (t < 1) requestAnimationFrame(glideOn); else glide = null;
+  }
   return {
-    zoom: (by) => zoom(by, W / 2, H / 2),
+    zoom: (by) => { if (going) own = Math.min(3, Math.max(0.2, own * by)); glide = null; zoom(by, W / 2, H * eye); },
     whenMoved(fn) { moved = () => { framed = null; fn(); }; },
     setEnds(from, to) {
       ends = [from && flat(from), to && flat(to)];
-      const both = ends.filter(Boolean);
+      const both = going ? [] : ends.filter(Boolean);
       if (both.length === 2) frame(framed = both); else if (both.length) { framed = null; [cx, cy] = both[0]; scale = 0.05; clampView(); }
       redraw();
     },
@@ -306,18 +344,24 @@ export function createMap(box) {
           : [{ name: l.from, at: project(...l.points[0]) }, { name: l.to, at: project(...l.points.at(-1)) }])),
       };
       const seen = trip ? trip.legs.flatMap((l) => l.line) : choices.flat();
-      if (seen.length) frame(framed = [...seen, ...ends.filter(Boolean)]);
+      if (seen.length && !going) frame(framed = [...seen, ...ends.filter(Boolean)]);
       redraw();
     },
-    setHere(position, follow) {
-      here = position && flat(position);
-      if (here && follow) { framed = null; [cx, cy] = here; scale = Math.max(scale, 0.28); clampView(); }
-      redraw();
+    // One place on the map, with north up.
+    setHere(position) { flatten(); bend = null; here = position && { x: flat(position)[0], y: flat(position)[1], heading: null }; redraw(); },
+    // A rider on the move. heading is in radians clockwise from north, turn the corner ahead as [lat, lon] pairs, near when it's close.
+    ride({ lat, lon, heading = null, near = false, corner = null, follow }) {
+      const [x, y] = project(lat, lon), first = !going || !here;
+      going = true; bend = corner?.length > 1 ? corner.map((p) => project(...p)) : null;
+      if (follow) framed = null;
+      const now = here ?? { x, y, heading };
+      glide = { from: { ...now, cx, cy, turn, scale, eye, far: first || Math.hypot(now.x - x, now.y - y) > 500 }, to: { x, y, heading, scale: Math.min(MAX, (near ? 0.75 : 0.45) * own) }, began: performance.now(), drawn: 0, follow };
+      glideOn();
     },
     setLimes(list) { limes = list && list.map(([lat, lon, scooter]) => [...project(lat, lon), scooter]); circleLimes(); redraw(); },
     setRacks(list) { racks = list.map((s) => project(s.lat, s.lon)); redraw(); },
-    showSpot([lat, lon]) { framed = null; [cx, cy] = project(lat, lon); scale = 0.42; clampView(); redraw(); },
-    showAll() { if (trip) frame(framed = [...trip.legs.flatMap((l) => l.line), ...ends.filter(Boolean)]); },
-    view: () => ({ at: unproject(cx, cy), scale }),
+    showSpot([lat, lon]) { flatten(); framed = null; [cx, cy] = project(lat, lon); scale = 0.42; clampView(); redraw(); },
+    showAll() { flatten(); if (trip) frame(framed = [...trip.legs.flatMap((l) => l.line), ...ends.filter(Boolean)]); },
+    view: () => ({ at: unproject(cx, cy), scale, turn }),
   };
 }

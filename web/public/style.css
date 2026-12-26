@@ -28,6 +28,9 @@ button, select, summary { cursor: pointer; }
 #turn span { display: block; font-size: 19px; font-weight: 600; line-height: 1.25; }
 #turn em { display: block; margin-top: 4px; font-size: 15px; font-style: normal; color: #ffd257; }
 #turn svg { flex: none; width: 52px; height: 52px; }
+#turn > div:first-of-type { flex: 1; }
+#turn .then { flex: none; display: grid; justify-items: center; gap: 2px; font-size: 15px; font-weight: 600; }
+#turn .then svg { width: 34px; height: 34px; }
 #turn .vehicle { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
 #going { position: absolute; inset: auto 0 0 0; display: flex; align-items: center; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--paper); box-shadow: 0 -1px 6px rgb(0 0 0 / .18); }
 #eta { flex: 1; font-size: 15px; color: var(--quiet); }

@@ -240,8 +240,10 @@ function toSteps(steps) {
   const out = [];
   for (const s of steps ?? []) {
     const street = s.bogusName ? '' : s.streetName;
-    if (out.length && out.at(-1).street === street) out.at(-1).miles += s.distance / 1609.34;
-    else out.push({ turn: s.relativeDirection, street, miles: s.distance / 1609.34, at: [s.latitude, s.longitude] });
+    const same = out.length > 0 && out.at(-1).street === street;
+    // A turn that keeps the same name is still a turn: trails bend, and one unnamed path leads to another. Only a slight one of a few steps is left out.
+    if (same && (s.relativeDirection === 'continue' || (/^slightly/.test(s.relativeDirection) && s.distance < 15))) out.at(-1).miles += s.distance / 1609.34;
+    else out.push({ turn: s.relativeDirection, street, ...(same && street && { stay: true }), miles: s.distance / 1609.34, at: [s.latitude, s.longitude] });
   }
   return out;
 }

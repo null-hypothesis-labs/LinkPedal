@@ -2,7 +2,7 @@ import { CITY } from './city.js';
 import { retime, brokenTransfer, parts, itinerary } from './trip.js';
 import { project, metresPerUnit, milesApart } from './geo.js';
 import { el, svg, distance, lineStyle, rideLine, isLane, shortLine, INK } from './dom.js';
-import { begin, advance, guide } from './follow.js';
+import { begin, advance, guide, motion, stray, behind, pose, piece, callout } from './follow.js';
 import { createMap } from './map.js';
 import { hillChart, tinyHill, heightRange } from './hill.js';
 import { playScene } from './scene.js';
@@ -395,18 +395,18 @@ async function planAgain(e) {
 // Rally "tulip" signs: come in at the dot, go out at the arrow.
 const BEND = { left: -90, slightlyLeft: -45, hardLeft: -135, right: 90, slightlyRight: 45, hardRight: 135, uturnLeft: -170, uturnRight: 170, circleClockwise: 90, circleCounterclockwise: -90 };
 function tulip(turn, color = INK) {
-  const bend = ((BEND[turn] ?? 0) * Math.PI) / 180, x = 17 + Math.sin(bend) * 12, y = 18 - Math.cos(bend) * 13;
+  const bend = ((BEND[turn] ?? 0) * Math.PI) / 180, top = Math.abs(bend) > 2 ? 9 : 18, x = 17 + Math.sin(bend) * 12, y = top - Math.cos(bend) * 13; // a sharp turn bends higher up, clear of its own tail
   const wing = (a) => `${(x - Math.sin(bend + a) * 7).toFixed(1)} ${(y + Math.cos(bend + a) * 7).toFixed(1)}`;
   return svg('svg', { viewBox: '0 0 34 34', 'aria-hidden': 'true' },
     svg('circle', { cx: 17, cy: 29, r: 3.6, fill: color }),
-    svg('path', { d: `M17 29V18L${x.toFixed(1)} ${y.toFixed(1)}M${wing(0.6)}L${x.toFixed(1)} ${y.toFixed(1)}L${wing(-0.6)}`, fill: 'none', stroke: color, 'stroke-width': 3 }));
+    svg('path', { d: `M17 29V${top}L${x.toFixed(1)} ${y.toFixed(1)}M${wing(0.6)}L${x.toFixed(1)} ${y.toFixed(1)}L${wing(-0.6)}`, fill: 'none', stroke: color, 'stroke-width': 3 }));
 }
 const TURNS = {
   depart: 'Start on', left: 'Left on', slightlyLeft: 'Slight left on', hardLeft: 'Sharp left on', right: 'Right on', slightlyRight: 'Slight right on',
   hardRight: 'Sharp right on', continue: 'Straight on', uturnLeft: 'U-turn onto', uturnRight: 'U-turn onto', circleClockwise: 'Round the circle to', circleCounterclockwise: 'Round the circle to',
   enterStation: 'Into the station at', exitStation: 'Out of the station at', elevator: 'Elevator at', followSigns: 'Follow signs to',
 };
-const cueText = (s) => `${TURNS[s.turn] ?? 'Straight on'} ${s.street || 'the path'}`;
+const cueText = (s) => { const turn = TURNS[s.turn] ?? 'Straight on'; return `${s.stay ? turn.replace(/ on$/, ' to stay on') : turn} ${s.street || 'the path'}`; };
 
 // The turns of one ride, each a button that shows it on the map.
 const turns = (leg) => el('ol', { class: 'cues' }, ...leg.steps.map((s) => el('li', {},
@@ -544,26 +544,26 @@ addEventListener('resize', () => { if ($('hill') && !$('answer').hidden) drawHil
 
 // ---- Live navigation ----
 // From the tap on Start until the end: the next turn, the wait, the stops left, and where to get off.
-let going = null; // { state, spot, spotAt, watch, said, lost }
+let going = null; // { state, spot, spotAt, move, last, watch, said, call, stray }
 let awake = null, centred = true, sound = saved.read('sound', true);
 const startButton = (o) => navigator.geolocation && (leavingNow() || (o.leaveAt > Date.now() - 120000 && o.leaveAt - Date.now() < 3600000))
   && el('button', { type: 'button', class: 'start', onclick: start }, 'Start');
 $('closer').addEventListener('click', () => map.zoom(1.7));
 $('wider').addEventListener('click', () => map.zoom(1 / 1.7));
 map.whenMoved(() => { centred = false; $('recentre').hidden = !going; });
-$('recentre').addEventListener('click', () => { centred = true; $('recentre').hidden = true; if (going?.spot) map.setHere(going.spot, true); });
+$('recentre').addEventListener('click', () => { centred = true; $('recentre').hidden = true; if (going?.spot) guideNow(); drawRider(); });
 
 function start() {
   if (going) return;
   centred = true;
-  going = { state: begin(shown(), null), spot: null, spotAt: 0, said: '', lost: 0, rerouted: 0 };
+  going = { state: begin(shown(), null), spot: null, spotAt: 0, said: '', rerouted: 0 };
   going.watch = navigator.geolocation.watchPosition(({ coords }) => {
     if (!going) return;
     const first = !going.spot;
     going.spot = { lat: coords.latitude, lon: coords.longitude }; going.spotAt = Date.now(); going.blocked = false;
+    going.move = motion(going.move, coords, going.spotAt); going.fresh = true;
     if (first) going.state = begin(shown(), flatSpot());
-    map.setHere(going.spot, centred);
-    guideNow();
+    guideNow(); drawRider();
   }, (e) => { if (going) { going.blocked = e.code === 1; guideNow(); } }, { ...WHERE, maximumAge: 2000 });
   going.timer = setInterval(guideNow, 1000);
   document.body.classList.add('going');
@@ -590,9 +590,9 @@ function speak(stamp, text) { // each thing is said once
   if (!going || going.said === stamp) return;
   going.said = stamp;
   if (!sound || !globalThis.speechSynthesis) return;
-  speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance((going.hello ?? '') + text)); going.hello = '';
 }
-const spoken = (miles) => (miles < 0.095 ? `${Math.max(50, Math.round(miles * 105.6) * 50)} feet` : `${miles.toFixed(1)} miles`);
+const spoken = (miles) => (miles < 0.19 ? `${Math.max(50, Math.round(miles * 105.6) * 50)} feet` : miles > 0.95 && miles < 1.05 ? '1 mile' : `${miles.toFixed(1)} miles`);
 
 // What to show for each moment of the trip: a sign, one big thing, a line under it, and what to say aloud.
 function moment(now, view) {
@@ -608,10 +608,14 @@ function moment(now, view) {
     if (after?.stay) return { sign: VEHICLE(leg.service), big: 'Stay on', text: `It becomes ${lineName(after)} at ${leg.to}`, stamp: `stay ${i}`, say: `Stay on. It becomes ${lineName(after)}.` };
     return { sign: VEHICLE(leg.service), big: last ? 'Next stop' : `${view.stops} stops`, text: `Get off at ${leg.to}`, stamp: `aboard ${i} ${last}`, say: last ? `Get off at the next stop, ${leg.to}.` : `Stay on for ${view.stops} stops. Get off at ${leg.to}.` };
   }
+  if (going.finding) return { big: 'New route', text: trip.to.name };
+  if (going.around || (going.stray?.kind === 'back' && going.stray.sure)) return { sign: tulip('uturnLeft', '#fff'), big: 'Turn around', text: `to ${trip.to.name}`, stamp: `back ${i} ${going.around ? going.rerouted : going.stray.since}`, say: 'Turn around when it’s safe.' };
   if (view.kind === 'lost') return { big: distance(view.miles), text: 'Off the route', bad: true, stamp: `lost ${i}`, say: 'You are off the route.' };
   if (view.kind === 'turn') {
-    const close = view.miles < 0.03 ? 'now' : view.miles < 0.12 ? 'soon' : 'far', cue = cueText(view.step);
-    return { sign: tulip(view.step.turn, '#fff'), big: distance(view.miles), text: cue, stamp: `turn ${i} ${view.index} ${close}`, say: close === 'now' ? cue : `In ${spoken(view.miles)}, ${cue}` };
+    const cue = cueText(view.step) + (view.toward ? ` toward ${view.toward}` : ''), after = view.then && TURNS[view.then.step.turn]?.replace(/ (on|onto|to|at)$/, '').toLowerCase();
+    going.call = callout(going.call, { key: `turn ${i} ${view.index}`, metres: view.metres, speed: going.move?.speed, walking: leg.kind === 'walk' });
+    const { key, stage, say } = going.call;
+    return { sign: tulip(view.step.turn, '#fff'), big: distance(view.miles), text: cue, then: view.then && tulip(view.then.step.turn, '#fff'), stamp: `${key} ${stage}`, say: say && (stage === 3 ? cue : `In ${spoken(view.miles)}, ${cue}`) + (after ? `, then ${after}` : '') };
   }
   const goal = after?.lime ? `the Lime ${after.lime}` : after?.kind === 'transit' ? after.from : stopName;
   return { big: distance(view.miles), text: leg.lime && after ? `Park the Lime near ${after.kind === 'transit' ? after.from : 'here'}` : `to ${goal && !/^(Default vehicle type|Origin)$/.test(goal) ? goal : trip.to.name}`, stamp: `move ${i}`, say: '' };
@@ -620,32 +624,49 @@ function guideNow() {
   if (!going || !shown()) return;
   const now = Date.now(), o = shown(), spot = flatSpot();
   going.state = advance(o, going.state, spot, now, going.spotAt);
-  const view = guide(o, going.state, spot, now, going.spotAt);
+  const view = guide(o, going.state, spot, now, going.spotAt, going.last?.leg === going.state.leg ? { at: going.last.at, course: going.move?.course ?? null } : null);
+  const riding = view.p && view.leg?.kind !== 'transit';
+  if (riding && view.p.off < 40) going.last = { leg: going.state.leg, at: view.p.at };
+  if (going.fresh) { going.stray = riding ? stray(going.stray, view.p, view.leg, going.move) : null; going.fresh = false; going.around &&= riding && behind(view.p, view.leg, going.move); }
+  going.view = view;
   const m = !spot && !going.blocked && view.kind !== 'done' ? { big: 'Finding you…', text: trip.to.name } : moment(now, view);
   $('turn').hidden = false;
   $('turn').classList.toggle('bad', Boolean(m.bad));
-  $('turn').replaceChildren(...[m.sign, el('div', {}, el('b', {}, m.big), el('span', {}, m.text), view.late && !m.bad && el('em', {}, `You may miss the ${short(view.late.departAt)} ${lineName(view.late)}`))].filter(Boolean));
+  $('turn').replaceChildren(...[m.sign, el('div', {}, el('b', {}, m.big), el('span', {}, m.text), view.late && !m.bad && el('em', {}, `You may miss the ${short(view.late.departAt)} ${lineName(view.late)}`)), m.then && el('div', { class: 'then' }, 'then', m.then)].filter(Boolean));
   $('eta').replaceChildren(el('b', {}, short(view.arriveAt)), `${duration((view.arriveAt - now) / 60000)} left`);
   if (view.kind === 'done') { $('eta').replaceChildren(el('b', {}, short(now))); $('end').textContent = 'Done'; } else $('end').textContent = 'End';
   if (m.stamp && m.say) speak(m.stamp, m.say); else if (m.stamp) going.said = m.stamp;
-  // Off the route for a while: find a new way from here. A rider already on a Lime is left to steer back, since a new plan would start with a walk to another one.
-  going.lost = view.kind === 'lost' ? going.lost || now : 0;
-  if (going.lost && now - going.lost > 10000 && now - going.rerouted > 30000 && !view.leg.lime) reroute();
+  // Off the route: find a new way from here. A rider already on a Lime is left to steer back, since a new plan would start with a walk to another one.
+  if (going.stray?.kind === 'off' && going.stray.sure && now - going.rerouted > 12000 && !view.leg.lime) reroute();
+}
+// The rider on the map, with the corner ahead of them. On a bus or train it's a dot, with north up.
+function drawRider() {
+  if (!going?.move || !going.view?.leg) return;
+  const { leg, p, kind, metres, corner, then } = going.view, turning = kind === 'turn' && metres < 400 && !going.finding;
+  const here = leg.kind === 'transit' ? { ...going.spot, heading: null } : pose(leg, p, going.move);
+  map.ride({ ...here, follow: centred, near: turning && metres < 110, corner: turning ? piece(leg, corner - 20, corner + 20) : null });
 }
 async function reroute() {
-  going.rerouted = Date.now();
+  const mine = going;
+  going.rerouted = Date.now(); going.finding = true;
   const had = shown(), lines = (o) => o.legs.filter((l) => l.kind === 'transit').map((l) => l.line).join('|');
-  const from = { name: 'My location', detail: '', kind: '', ...going.spot, mine: true };
+  const from = { name: 'My location', detail: '', kind: '', ...ahead(going.move), mine: true };
   const { to, bike, transit, maxTransfers } = trip;
   try {
     const result = await post('/api/plan', { from: at(from), to: at(to), when: { mode: 'now' }, bike, transit, maxTransfers });
-    if (!going || result.problem) return;
+    if (going !== mine || result.problem || !going.stray) return; // back on the route by themselves
     const ways = waysOf(result), alike = ways.filter((o) => lines(o) === lines(had)), same = ways.indexOf(alike.find((o) => o.gentle === had.gentle && o.trail === had.trail) ?? alike[0]);
     trip = { ...trip, from, when: { mode: 'now' }, result, ways, updatedAt: result.plannedAt };
     pickers.from.set(from); form.elements.when.value = 'now'; showWhen(); nameFilters();
     show(Math.max(0, same));
-    going.state = begin(shown(), flatSpot()); going.lost = 0; going.said = '';
-    map.setHere(going.spot, centred);
-    guideNow();
-  } catch { /* keep the old route and try again later */ }
+    going.state = begin(shown(), flatSpot()); going.stray = going.call = going.last = null; going.said = ''; going.fresh = false; going.hello = 'New route. ';
+    const { leg } = going.state, first = shown().legs[leg];
+    going.around = first.kind !== 'transit' && first.points.length > 1 && behind({ at: 0 }, first, going.move); // the way there starts behind them
+  } catch { /* keep the old route and try again later */ } finally { mine.finding = false; }
+  if (going === mine) { guideNow(); drawRider(); }
+}
+// A new route starts a little ahead of the rider, where they'll be when it arrives.
+function ahead({ spot: [lat, lon], course, speed }) {
+  const metres = course === null ? 0 : Math.min(25, speed * 2);
+  return { lat: lat + (metres * Math.cos(course)) / 111320, lon: lon + (metres * Math.sin(course)) / (111320 * Math.cos((lat * Math.PI) / 180)) };
 }
