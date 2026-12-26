@@ -119,7 +119,10 @@ export async function straighter(ride, { from, to, at, bike = 'bike' }, { otp, s
   for (let round = 0; round < 2; round++) {
     const now = ride.legs[0];
     if (ride.legs.length !== 1 || now.kind !== 'bike') return ride;
-    const tries = (await Promise.all(loops(now.points).map((spots) => otp.ridesVia({ stops: [from, ...spots, to], at, bike, ways: [undefined, QUICKEST] }).catch(() => [])))).flat();
+    const tries = (await Promise.all(loops(now.points).flatMap((spots) => [
+      otp.ridesVia({ stops: [from, ...spots, to], at, bike, ways: [undefined, QUICKEST] }),
+      ...spots.map((spot) => otp.ridesVia({ stops: [from, spot, to], at, bike, ways: [undefined] })), // one of the two can be a few steps off the way, which looks like doubling back
+    ]).map((found) => found.catch(() => [])))).flat();
     const [best] = tries.filter((o) => o.minutes <= ride.minutes - SAVES && o.climbFt <= ride.climbFt + 10 && o.legs[0].steep.top <= Math.max(WALL - 1, now.steep.top)
       && goneOver(o.legs[0].points) <= goneOver(now.points) + 20 && busy(o.legs[0]) <= busy(now) + BLOCKS).sort((a, b) => a.minutes - b.minutes);
     if (!best) return ride;

@@ -646,6 +646,9 @@ test('a ride that goes around the block goes straight on, unless that is a long 
   const straight = await ask(ride(8, direct));
   assert.deepEqual([straight.minutes, straight.gentle], [8, true], 'and it is still the less steep one');
   assert.equal((await ask(ride(8, direct), 0.5)).minutes, 10, 'half a mile on a busy street');
+  // Through both ends of the loop it steps back at the finish, through one alone it doesn't.
+  const past = await straighter(ride(10, round), { from: {}, to: {}, at: T }, { otp: { ridesVia: async ({ stops }) => [ride(8, stops.length === 3 ? direct : [...direct, ...direct.slice(-10).reverse()])] }, streets: { describe: () => ({ runs: [] }) } });
+  assert.equal(past.legs[0].points, direct);
   assert.equal((await ask(ride(9.8, direct))).minutes, 10, 'saves next to nothing');
   assert.equal((await ask(ride(8, direct, { climbFt: 90 }))).minutes, 10, 'climbs more');
 });
