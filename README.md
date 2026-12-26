@@ -96,7 +96,7 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 
 ## Putting it on a server
 
-`deploy/send.sh` puts the Seattle app on an Ubuntu 24.04 server, or updates it there. Build everything on this computer first. The server needs 4 GB of memory, ports 80 and 443 open, and a domain that points at it. Oracle's free ARM server is big enough.
+`deploy/send.sh` puts the Seattle app on an Ubuntu 24.04 server, or updates it there. Build everything on this computer first. The server needs 4 GB of memory, ports 80 and 443 open, and a domain that points at it. Oracle's free ARM server is big enough. It also locks the server down: only keys can sign in, and security updates install themselves (`deploy/lock.sh`).
 
 ```bash
 deploy/send.sh ubuntu@203.0.113.5 example.com

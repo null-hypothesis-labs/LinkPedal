@@ -5,6 +5,7 @@ domain="$1" node=v24.24.0
 export DEBIAN_FRONTEND=noninteractive
 case "$(uname -m)" in aarch64) cpu=arm64 ;; x86_64) cpu=x64 ;; *) echo "Unknown processor: $(uname -m)"; exit 1 ;; esac
 
+bash /opt/glyde/deploy/lock.sh
 apt-get update -q
 apt-get install -yq openjdk-25-jre-headless curl xz-utils gnupg debian-keyring debian-archive-keyring apt-transport-https
 if [ ! -e /etc/apt/sources.list.d/caddy-stable.list ]; then # from caddyserver.com/docs/install
