@@ -5,6 +5,7 @@ import { LONGEST_WALK } from './walks.mjs';
 import { steepness } from './gentle.mjs';
 import { minuteOfDay } from './time.mjs';
 import { CITY } from './city.mjs';
+import { makeGate } from './gate.mjs';
 
 const SINGLE_REACH = 30; // minutes of riding to or from the stop when there is no transfer
 const BIKES = { // speeds are metres a second on the flat: 10 and 15 mph
@@ -59,16 +60,14 @@ export function writeLegId(n) {
   return Buffer.concat([Buffer.from([0xac, 0xed, 0, 5, 0x77, body.length]), body]).toString('base64');
 }
 
-export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
-  async function ask(query) {
-    const res = await fetcher(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }), signal: AbortSignal.timeout(15000),
-    });
+export function makeOtp(url, { fetcher = fetch, staleMs = 90000, gate = makeGate() } = {}) {
+  // keepMs: how long the same question gets the same answer.
+  const ask = (query, keepMs) => gate.ask(query, async (signal) => {
+    const res = await fetcher(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }), signal });
     const body = await res.json();
     if (!body.data) throw new Error(body.errors?.[0]?.message ?? `engine answered ${res.status}`);
     return body.data;
-  }
+  }, keepMs);
   // Live only when the engine has a live time and that agency's feed is under 90 seconds old.
   const isLive = (leg, feeds, now) => {
     const time = feeds[leg.line?.id.split(':')[0]];
@@ -146,7 +145,7 @@ export function makeOtp(url, { fetcher = fetch, staleMs = 90000 } = {}) {
     return Object.values(found).flatMap((t) => t.tripPatterns.slice(0, 1)).map((p) => p.legs.map((l) => toLeg(l, () => false, bike)));
   }
   async function refresh(ids, feeds, now) {
-    const data = await ask(`{${ids.map((id, i) => `l${i}:leg(id:${JSON.stringify(id)}){realtime expectedStartTime expectedEndTime line{id} fromEstimatedCall{cancellation} ${STOPS}}`).join(' ')}}`);
+    const data = await ask(`{${ids.map((id, i) => `l${i}:leg(id:${JSON.stringify(id)}){realtime expectedStartTime expectedEndTime line{id} fromEstimatedCall{cancellation} ${STOPS}}`).join(' ')}}`, 5000);
     return Object.fromEntries(ids.map((id, i) => {
       const l = data[`l${i}`];
       return [id, l && {

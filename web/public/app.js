@@ -14,15 +14,17 @@ const time = (ms) => clock.format(ms);
 const short = (ms) => time(ms).replace(/ [AP]M/, '');
 const REFRESH_MS = 30000;
 
-async function post(path, body) {
-  let res;
-  try {
-    res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
-  } catch { throw new Error('This page can’t reach GLYDE Link. Check your connection, and that npm start is still running.'); }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.problem ?? 'Something went wrong. Try again.');
-  return data;
+// Tries again by itself when the connection drops or the server is busy: after about 1 second, then 2, then 4, and not all phones at the same moment.
+async function post(path, body, { tries = 1, ms = 20000 } = {}) {
+  for (let turn = 1; ; turn++) {
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    if (res?.ok && data) return data;
+    if (turn >= tries || (res && res.status < 500 && res.status !== 429)) throw new Error(data?.problem ?? (res ? 'Something went wrong. Try again.' : 'We can’t reach GLYDE Link. Check your connection.'));
+    await new Promise((go) => { setTimeout(go, Math.max((Number(res?.headers.get('Retry-After')) || 0) * 1000, 1000 * 2 ** (turn - 1)) * (1 + Math.random() / 2)); });
+  }
 }
+const PLANNING = { tries: 4, ms: 100000 }; // on a busy day a trip waits its turn
 function duration(minutes) {
   const m = Math.max(1, Math.round(minutes));
   if (m < 60) return `${m} min`;
@@ -314,7 +316,7 @@ async function findTrip(ask) {
   $('go').textContent = 'Planning…';
   note('');
   try {
-    const result = await post('/api/plan', { ...ask, from: at(ask.from), to: at(ask.to) });
+    const result = await post('/api/plan', { ...ask, from: at(ask.from), to: at(ask.to) }, PLANNING);
     if (turn !== asking) return; // a newer search is on its way
     if (result.problem) { noAnswer(); return note(result.problem); }
     remember(ask.from); remember(ask.to);
@@ -766,7 +768,7 @@ async function reroute(asked = false) {
   const from = { name: 'My location', detail: '', kind: '', ...ahead(going.move), mine: true };
   const { to, bike, transit, maxTransfers } = trip;
   try {
-    const result = await post('/api/plan', { from: at(from), to: at(to), when: { mode: 'now' }, bike, transit, maxTransfers });
+    const result = await post('/api/plan', { from: at(from), to: at(to), when: { mode: 'now' }, bike, transit, maxTransfers }, PLANNING);
     if (going !== mine || result.problem || (!asked && !going.stray)) return; // back on the route by themselves
     const ways = waysOf(result), alike = ways.filter((o) => lines(o) === lines(had)), same = ways.indexOf(alike.find((o) => o.gentle === had.gentle && o.trail === had.trail) ?? alike[0]);
     trip = { ...trip, from, when: { mode: 'now' }, result, ways, updatedAt: result.plannedAt };

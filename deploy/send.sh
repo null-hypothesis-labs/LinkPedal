@@ -14,6 +14,8 @@ for f in engine/graph.obj engine/otp-shaded-2.10.0.jar web/data/places.tsv web/d
 done
 export RSYNC_RSH="ssh -o StrictHostKeyChecking=accept-new"
 $RSYNC_RSH "$server" 'command -v rsync >/dev/null || { sudo apt-get update -q; sudo apt-get install -yq rsync; }; sudo install -d -o "$USER" /opt/glyde /opt/glyde/engine /opt/glyde/web /opt/glyde/deploy'
+engine/faster/build.sh
+rsync -az --delete engine/faster/ "$to/engine/faster/"
 rsync -az engine/start.sh engine/router-config.json engine/build-config.json engine/graph.obj engine/otp-shaded-2.10.0.jar "$to/engine/"
 rsync -az --delete --exclude data/san-francisco --exclude node_modules --exclude test web/ "$to/web/"
 rsync -az --delete deploy/ "$to/deploy/"

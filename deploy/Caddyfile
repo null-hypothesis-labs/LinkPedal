@@ -1,7 +1,7 @@
 # Gets and renews the https certificate by itself. No visits are logged.
 DOMAIN {
 	encode
-	@private path /limes/engine
+	@private path /limes/engine /health
 	respond @private 404
 	reverse_proxy 127.0.0.1:3000
 }

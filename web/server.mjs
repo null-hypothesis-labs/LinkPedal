@@ -2,12 +2,15 @@
 // Typed addresses and locations are never logged or stored.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { loadSearch } from './lib/places.mjs';
 import { makeFeeds } from './lib/feeds.mjs';
 import { makeLimes } from './lib/limes.mjs';
+import { makeGate, Busy } from './lib/gate.mjs';
+import { makeLimit } from './lib/limits.mjs';
 import { makeOtp } from './lib/otp.mjs';
 import { makeParking } from './lib/parking.mjs';
 import { makeElevators } from './lib/elevators.mjs';
@@ -50,7 +53,7 @@ async function readBody(req) {
   try { return JSON.parse(text) ?? {}; } catch { throw new BadRequest('That request isn’t readable.'); }
 }
 
-export function makeServer({ search, otp, feedTimes, limes, streets, racks, elevators, stations }) {
+export function makeServer({ search, gate = makeGate(), otp, feedTimes, limes, streets, racks, elevators, stations }) {
   const api = {
     '/api/search': async ({ text, near }) => ({
       places: search(String(text ?? '').slice(0, 100), near && inArea(readPoint(near)) ? readPoint(near) : undefined),
@@ -66,14 +69,33 @@ export function makeServer({ search, otp, feedTimes, limes, streets, racks, elev
       return { updates: await otp.refresh(ids, await feedTimes(now), now), at: now };
     },
   };
-  return createServer(async (req, res) => {
-    const send = (code, type, body) => res.writeHead(code, { ...HEADERS, 'Content-Type': `${type}; charset=utf-8` }).end(body);
-    const json = (code, data) => send(code, 'application/json', JSON.stringify(data));
+  // Planning is the heavy one. Looking up places happens on every few letters, so it gets more.
+  const heavy = makeLimit({ burst: 60, perSecond: 1 }), light = makeLimit({ burst: 300, perSecond: 30 });
+  // Caddy, on the same machine, says who is asking. It doesn't pass on what a visitor claims.
+  const visitor = (req) => (/^(::ffff:)?127\.|^::1$/.test(req.socket.remoteAddress) && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress;
+  const server = createServer(async (req, res) => {
+    const send = (code, type, body, more) => res.writeHead(code, { ...HEADERS, 'Content-Type': `${type}; charset=utf-8`, ...more }).end(body);
+    const json = (code, data, more) => send(code, 'application/json', JSON.stringify(data), more);
+    // Only sent again when it has changed.
+    const file = (type, body) => {
+      const tag = `"${createHash('sha1').update(body).digest('base64url')}"`;
+      return req.headers['if-none-match']?.replace('W/', '') === tag ? res.writeHead(304, { ...HEADERS, ETag: tag }).end() : send(200, type, body, { ETag: tag });
+    };
     const path = req.url.split('?')[0];
     try {
-      if (req.method === 'POST' && Object.hasOwn(api, path)) return json(200, await api[path](await readBody(req)));
-      if (req.method === 'GET' && Object.hasOwn(FILES, path)) return send(200, FILES[path][1], await readFile(join(here, 'public', FILES[path][0])));
-      if (req.method === 'GET' && path === '/city.js') return send(200, 'text/javascript', `export const CITY = ${JSON.stringify(CITY)};`);
+      if (req.method === 'POST' && Object.hasOwn(api, path)) {
+        const plans = path === '/api/plan' || path === '/api/hill', wait = (plans ? heavy : light)(visitor(req));
+        if (wait) return json(429, { problem: 'That’s a lot of searches. Wait a moment, then try again.' }, { 'Retry-After': wait });
+        const asked = await readBody(req);
+        if (!plans) return json(200, await api[path](asked));
+        const left = new AbortController();
+        res.on('close', () => { if (!res.writableFinished) left.abort(); });
+        return json(200, await gate.trip(path + JSON.stringify(asked), () => api[path](asked), left.signal));
+      }
+      if (req.method === 'GET' && Object.hasOwn(FILES, path)) return file(FILES[path][1], await readFile(join(here, 'public', FILES[path][0])));
+      // How it's going, in numbers only. Caddy keeps it private.
+      if (req.method === 'GET' && path === '/health') return json(gate.counts().resting ? 503 : 200, gate.counts());
+      if (req.method === 'GET' && path === '/city.js') return file('text/javascript', `export const CITY = ${JSON.stringify(CITY)};`);
       if (req.method === 'GET' && CITY.sharedBikes && (path === '/limes' || path === '/limes/engine')) {
         const lists = await limes().catch(() => null);
         if (!lists) return json(503, { problem: 'Lime isn’t answering.' });
@@ -87,11 +109,17 @@ export function makeServer({ search, otp, feedTimes, limes, streets, racks, elev
       }
       return json(404, { problem: 'Not found.' });
     } catch (error) {
+      if (res.destroyed) return; // they left
       if (error instanceof BadRequest) return json(400, { problem: error.message });
-      console.error(path, error.cause?.code ?? error.name, error.cause ? '' : error.message);
-      return json(503, { problem: 'The trip engine isn’t answering. Check that it’s running, then try again.' });
+      if (error instanceof Busy) return json(503, { problem: 'A lot of people are planning trips right now. Try again in a minute.' }, { 'Retry-After': 5 });
+      console.error(path, error.name, error.cause?.cause?.code ?? error.cause?.code ?? error.message);
+      return json(503, { problem: 'We couldn’t plan that trip. Try again in a minute.' }, { 'Retry-After': 3 });
     }
   });
+  server.requestTimeout = 15000; // to send the question, not to wait for the answer
+  server.headersTimeout = 10000;
+  server.keepAliveTimeout = 150000; // longer than Caddy keeps a connection, or it could use one that was just closed
+  return server;
 }
 
 if (import.meta.main) {
@@ -104,9 +132,15 @@ if (import.meta.main) {
   const host = process.env.HOST ?? '127.0.0.1'; // only this computer, unless HOST says otherwise
   const config = join(ENGINE, 'router-config.json');
   const feedTimes = makeFeeds(config);
-  const otp = makeOtp(process.env.OTP_URL ?? `http://localhost:${CITY.ports.engine}/otp/transmodel/v3`);
-  makeServer({ search: loadSearch(index), otp, feedTimes, limes: makeLimes(), streets: makeStreets(join(DATA, 'map')), racks: makeParking(join(DATA, 'parking.json')), elevators: makeElevators(), stations: makeStations(join(DATA, 'stations.json')) }).listen(port, host, () => {
+  const gate = makeGate();
+  const otp = makeOtp(process.env.OTP_URL ?? `http://localhost:${CITY.ports.engine}/otp/transmodel/v3`, { gate });
+  const server = makeServer({ search: loadSearch(index), gate, otp, feedTimes, limes: makeLimes(), streets: makeStreets(join(DATA, 'map')), racks: makeParking(join(DATA, 'parking.json')), elevators: makeElevators(), stations: makeStations(join(DATA, 'stations.json')) }).listen(port, host, () => {
     console.log(`GLYDE Link ${CITY.name} is at http://localhost:${port}/`);
     if (host === '0.0.0.0') console.log(`On a phone on the same Wi-Fi: http://${hostname().replace(/\.local$/, '')}.local:${port}/`);
   });
+  // A line in the log every 10 minutes that someone used it: how many trips, and how many failed. Never where.
+  let last = '';
+  setInterval(() => { const now = JSON.stringify(gate.counts()); if (now !== last) console.log(last = now); }, 600000).unref();
+  // Told to stop, as for an update: finish the trips being planned first.
+  process.on('SIGTERM', () => { server.close(() => process.exit(0)); server.closeIdleConnections(); setTimeout(() => process.exit(0), 20000).unref(); });
 }

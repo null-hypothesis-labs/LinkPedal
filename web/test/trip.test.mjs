@@ -508,7 +508,7 @@ test('Lime tells scooters from bikes, keeps rides near a Lime, and can leave out
   const { option: found } = await otp.ride({ from: place, to: place, at: T, bike: 'lime' });
   assert.deepEqual(found.legs.map((l) => [l.kind, l.lime]), [['walk', undefined], ['bike', 'scooter']]);
   walking = 6000;
-  assert.equal((await otp.ride({ from: place, to: place, at: T, bike: 'lime' })).option, null, 'too far to walk to it');
+  assert.equal((await otp.ride({ from: place, to: place, at: T + 60000, bike: 'lime' })).option, null, 'too far to walk to it');
   asked.length = 0;
   await otp.trips({ from: place, to: place, at: T, arriveBy: false, windowMin: 60, rideMin: 15, bike: 'lime', transit: ['bus'], transfers: 0 }, {}, T);
   assert.ok(asked.every((q) => q.includes('maximumTransfers:1')));

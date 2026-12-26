@@ -6,8 +6,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 JAVA="${JAVA:-/opt/homebrew/opt/openjdk@25/bin/java}"
+# Our own versions of two of the engine's classes, which make bike searches 4 to 5 times faster. See engine/faster. A server gets them ready made.
+faster/build.sh "$JAVA"
+OTP=(-cp faster/classes:otp-shaded-2.10.0.jar org.opentripplanner.standalone.OTPMain --load --bindAddress 127.0.0.1)
 if [ "${CITY:-seattle}" != seattle ]; then
-  exec "$JAVA" -Xmx"${HEAP:-4G}" -jar otp-shaded-2.10.0.jar --load --bindAddress 127.0.0.1 --port "${1:-8081}" "$CITY"
+  exec "$JAVA" -Xmx"${HEAP:-4G}" "${OTP[@]}" --port "${1:-8081}" "$CITY"
 fi
 # Most Limes stand on a sidewalk. The engine knows a bike can be walked off it but not a scooter, so it passed by nearly every scooter there.
 # It gets them all as bikes here, with the real kind as the name. Where they are comes from the web app, every minute (see web/lib/limes.mjs).
@@ -29,4 +32,4 @@ cat > lime/vehicle_types.json <<END
   {"vehicle_type_id":"4","form_factor":"bicycle","propulsion_type":"human","name":"bike"}]}}
 END
 export LIME_FILES="${LIME_FILES// /%20}"
-exec "$JAVA" -Xmx"${HEAP:-4G}" -jar otp-shaded-2.10.0.jar --load --bindAddress 127.0.0.1 --port "${1:-8080}" .
+exec "$JAVA" -Xmx"${HEAP:-4G}" "${OTP[@]}" --port "${1:-8080}" .

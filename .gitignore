@@ -13,6 +13,7 @@ engine/*/*.part
 engine/download/
 engine/report/
 engine/lime/
+engine/faster/classes/
 
 # Private working notes, kept on this computer only
 docs/private/
