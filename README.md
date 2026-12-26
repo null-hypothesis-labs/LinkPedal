@@ -51,10 +51,13 @@ npm run map
 npm run parking
 ```
 ```bash
+npm run stations
+```
+```bash
 npm start
 ```
 
-`npm run places` builds the place search, `npm run map` the street map and `npm run parking` the list of bike parking. Run all three once, and again after new map data. Then open http://localhost:3000/. Run the tests with `npm test`.
+`npm run places` builds the place search, `npm run map` the street map, `npm run parking` the list of bike parking and `npm run stations` the list of station entrances. Run all four once, and again after new map data. Then open http://localhost:3000/. Run the tests with `npm test`.
 
 The engine gets Lime's list through the web app, so Limes show up within a minute of both running. If the page isn't at http://localhost:3000, start the engine with `WEB=<its address> engine/start.sh`.
 
@@ -86,6 +89,7 @@ For the app, open `ios/LinkPedal.xcodeproj` in Xcode 16 or newer. In the Simulat
 - A ride of under 2 minutes between two buses or trains is shown as a change, not a ride. Its time still counts, and navigation still guides you there.
 - A bar and a hill chart, both drawn to scale by time, with feet up, feet down and the hill a train or bus carries you over.
 - "Start" guides you through the trip while the page is open: the next turn, when to wait, how many stops are left and where to get off, on screen and aloud. In the Link tunnel it goes by the clock. If you leave the route it finds a new way.
+- It follows the changes between riding and transit. A Lime counts as parked once you stop and walk on, not while you're still looking for a spot. Then it points to a station entrance (the elevator, where the agency lists one and you have your own bike), waits with you, counts the stops, says which entrance to leave by, and ends at the bike racks. One button settles what a phone can't tell, like "Parked" or "On board".
 
 ## How a plan is chosen
 - Times are weighed by how they feel: riding and waiting count 1.5 times, and each 100 ft of climbing adds 3 minutes. These are starting values, not tested with riders yet.
@@ -119,7 +123,7 @@ CITY=san-francisco engine/build.sh
 CITY=san-francisco engine/start.sh
 ```
 
-Then in `web/`, also with `CITY=san-francisco` in front: `npm run places`, `npm run map`, `npm run parking` and `npm start`.
+Then in `web/`, also with `CITY=san-francisco` in front: `npm run places`, `npm run map`, `npm run parking`, `npm run stations` and `npm start`.
 
 - It covers San Francisco, Oakland and Berkeley, from Millbrae to Richmond and east to Walnut Creek and Hayward.
 - Your own bike or an e-bike, with BART only. No Muni, AC Transit, Caltrain, ferries, shared bikes or elevator outages yet.

@@ -11,6 +11,7 @@ import { makeLimes } from './lib/limes.mjs';
 import { makeOtp } from './lib/otp.mjs';
 import { makeParking } from './lib/parking.mjs';
 import { makeElevators } from './lib/elevators.mjs';
+import { makeStations } from './lib/stations.mjs';
 import { plan, skippedHill, inArea } from './lib/plan.mjs';
 import { makeStreets } from './lib/streets.mjs';
 import { fromCity } from './lib/time.mjs';
@@ -49,14 +50,14 @@ async function readBody(req) {
   try { return JSON.parse(text) ?? {}; } catch { throw new BadRequest('That request isn’t readable.'); }
 }
 
-export function makeServer({ search, otp, feedTimes, limes, streets, racks, elevators }) {
+export function makeServer({ search, otp, feedTimes, limes, streets, racks, elevators, stations }) {
   const api = {
     '/api/search': async ({ text, near }) => ({
       places: search(String(text ?? '').slice(0, 100), near && inArea(readPoint(near)) ? readPoint(near) : undefined),
     }),
     '/api/plan': ({ from, to, when, bike, transit, maxTransfers }) => plan({
       from: readPoint(from), to: readPoint(to), when: readWhen(when), bike: readBike(bike), transit: readTransit(transit), transfers: [0, 1, 2, 3].includes(maxTransfers) ? maxTransfers : Infinity,
-    }, { otp, feedTimes, streets, racks, elevators }),
+    }, { otp, feedTimes, streets, racks, elevators, stations }),
     '/api/hill': ({ from, to, bike }) => skippedHill({ from: readPoint(from), to: readPoint(to), bike: readBike(bike) }, { otp, streets }),
     '/api/refresh': async ({ ids }) => {
       if (!Array.isArray(ids) || !ids.length || ids.length > 6 || !ids.every((id) => /^[\w+/=-]{1,600}$/.test(id))) throw new BadRequest('Nothing to refresh.');
@@ -103,7 +104,7 @@ if (import.meta.main) {
   const config = join(ENGINE, 'router-config.json');
   const feedTimes = makeFeeds(config);
   const otp = makeOtp(process.env.OTP_URL ?? `http://localhost:${CITY.ports.engine}/otp/transmodel/v3`);
-  makeServer({ search: loadSearch(index), otp, feedTimes, limes: makeLimes(), streets: makeStreets(join(DATA, 'map')), racks: makeParking(join(DATA, 'parking.json')), elevators: makeElevators() }).listen(port, host, () => {
+  makeServer({ search: loadSearch(index), otp, feedTimes, limes: makeLimes(), streets: makeStreets(join(DATA, 'map')), racks: makeParking(join(DATA, 'parking.json')), elevators: makeElevators(), stations: makeStations(join(DATA, 'stations.json')) }).listen(port, host, () => {
     console.log(`GLYDE Link ${CITY.name} is at http://localhost:${port}/`);
     if (host === '0.0.0.0') console.log(`On a phone on the same Wi-Fi: http://${hostname().replace(/\.local$/, '')}.local:${port}/`);
   });

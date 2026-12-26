@@ -17,7 +17,8 @@ import { gentler, straighter, loops, easierRides, steepness, goneOver } from '..
 import { alongTrail, trailsInReach } from '../lib/trail.mjs';
 import { bestStops } from '../lib/stops.mjs';
 import { grade, comfort } from '../lib/streets.mjs';
-import { along, nextTurn, begin, advance, guide, facing, piece, callout, motion, stray, pose } from '../public/follow.js';
+import { along, nextTurn, begin, advance, guide, facing, piece, callout, motion, stray, pose, dismount } from '../public/follow.js';
+import { readCsv, doorName, doorsByPlatform, addDoors } from '../lib/stations.mjs';
 import { project, unproject, decodeLine } from '../public/geo.js';
 import { plan } from '../lib/plan.mjs';
 import { EBIKE, LIME } from '../lib/choose.mjs';
@@ -340,6 +341,73 @@ test('a missed turn is noticed in about five seconds, and one bad location isn�
   assert.equal(back.find((m) => m.sure).kind, 'back');
   const [lat, lon] = [47.605, -122.29993], shown = pose(leg, along(leg, [lat, lon]), { spot: [lat, lon], course: 0, speed: 5 });
   assert.ok(Math.abs(shown.lon + 122.3) < 1e-6 && Math.abs(shown.heading) < 0.01, 'drawn on the route while following it');
+});
+
+// A Lime 500 metres north to the station, a short walk, a train that runs underground, and a walk at the far end.
+const line = (from, to, n = 6) => Array.from({ length: n + 1 }, (_, i) => [from + ((to - from) * i) / n, -122.3]);
+const limeTrip = () => ({ legs: [
+  { kind: 'bike', lime: 'bike', from: 'Origin', to: 'Rack', minutes: 2, miles: 0.31, points: line(47.6, 47.6045), steps: [] },
+  { kind: 'walk', from: 'Rack', to: 'Pine', minutes: 1, miles: 0.05, points: line(47.6045, 47.6052, 2), steps: [] },
+  { kind: 'transit', service: 'Link', line: '1 Line', from: 'Pine', to: 'Oak', departAt: at(10), arriveAt: at(20), stops: [], points: line(47.6052, 47.64), ends: { on: { stop: 'a', lat: 47.6052, lon: -122.3, door: { lat: 47.6056, lon: -122.3, name: 'Entrance A', lift: true } }, off: { stop: 'b', lat: 47.64, lon: -122.3, door: { lat: 47.6405, lon: -122.3, name: 'North Entrance', lift: false } } } },
+  { kind: 'walk', from: 'Oak', to: 'Destination', minutes: 5, miles: 0.25, points: line(47.6405, 47.644), steps: [] },
+] });
+
+test('a Lime counts as parked after getting off, not while looking for a spot', () => {
+  const o = limeTrip();
+  let state = begin(o, null), off = null, move = null, clock = at(0);
+  const go = (lat, speed, seconds = 1) => {
+    clock += seconds * 1000; move = motion(move, { latitude: lat, longitude: -122.3, accuracy: 5, heading: null, speed }, clock); off = dismount(off, move);
+    const was = state.leg; state = advance(o, state, [lat, -122.3], clock, clock, { speed: move.speed, walking: Boolean(off?.parked) }); if (state.leg !== was) off = null;
+    return guide(o, state, [lat, -122.3], clock).kind;
+  };
+  assert.equal(go(47.6, 0), 'unlock');
+  let lat = 47.6;
+  while (lat < 47.6044) go(lat += 0.00004, 4.5);
+  assert.equal(go(lat, 4), 'park');
+  for (let i = 0; i < 20; i++) assert.equal(go(lat += i < 10 ? 0.00003 : -0.00003, 3.2), 'park', 'riding around, still looking');
+  for (let i = 0; i < 8; i++) assert.equal(go(lat, 0), 'park', 'stopped, but still at the bike');
+  const kinds = [];
+  for (let i = 0; i < 100; i++) kinds.push(go(lat += 0.000012, 1.3));
+  assert.deepEqual([...new Set(kinds)], ['park', 'move', 'enter', 'wait'], 'then a walk, the door, and the wait');
+});
+
+test('underground it goes by the clock, a tap puts it right, and it says which way out', () => {
+  const o = limeTrip(), street = [47.6056, -122.3], lost = at(9);
+  let state = { leg: 2, aboard: false };
+  const later = (minute) => { state = advance(o, state, street, at(minute), lost); return guide(o, state, street, at(minute), lost); };
+  assert.equal(later(9.5).kind, 'wait');
+  assert.deepEqual([later(11.5).kind, state.clock], ['aboard', true]);
+  state = { leg: 2, aboard: false, inside: true, hold: true }; // tapped “Still waiting”
+  assert.equal(later(12).kind, 'wait');
+  assert.equal(later(14).kind, 'wait', 'not called missed while they say they’re waiting');
+  state = { leg: 2, aboard: true, inside: true, lag: 4 * 60000 }; // tapped “On board” four minutes late
+  assert.deepEqual([later(21).kind, later(21).arriveAt >= at(24)], ['aboard', true]);
+  const out = later(24.6);
+  assert.deepEqual([out.kind, out.goal.name], ['exit', 'North Entrance']);
+  state = advance(o, state, [47.6405, -122.3], at(27), at(27), { speed: 1 });
+  assert.equal(guide(o, state, [47.6405, -122.3], at(27)).kind, 'move');
+});
+
+test('your own bike ends at the rack, then a walk to the door', () => {
+  const o = { legs: [{ kind: 'bike', from: 'Origin', to: 'Destination', minutes: 3, miles: 0.3, points: line(47.6, 47.6045), steps: [] }], end: { rack: { lat: 47.6046, lon: -122.3, metres: 80 }, to: { lat: 47.6053, lon: -122.3 } } };
+  const see = (lat, more, walking = false) => { const state = advance(o, { leg: 0, aboard: false, ...more }, [lat, -122.3], at(3), at(3), { speed: 1, walking }); return guide(o, state, [lat, -122.3], at(3)).kind; };
+  assert.equal(see(47.602), 'move');
+  assert.equal(see(47.6044), 'lock');
+  assert.equal(see(47.6047, { leg: 1 }, true), 'foot');
+  assert.equal(see(47.6052, { leg: 1, parked: true }), 'done');
+  assert.equal(guide({ legs: o.legs }, { leg: 1 }, [47.6044, -122.3], at(3)).kind, 'done', 'no rack known');
+});
+
+test('station doors come from the schedule file, and a bike gets the elevator', () => {
+  const rows = readCsv('stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\nS,"Pine, Main",47.6,-122.3,1,\nP,Pine,47.6,-122.3,,S\nE1,Pine Station Entrance A,47.6001,-122.3,2,S\nE2,Pine Station Entrance A Elevator,47.6005,-122.3,2,S\n');
+  assert.equal(rows[0].stop_name, 'Pine, Main');
+  const doors = doorsByPlatform(rows, 'st');
+  assert.deepEqual(doors['st:P'].map((d) => [d[2], d[3]]), [['Entrance A', 0], ['Entrance A', 1]]);
+  assert.deepEqual(['B2 13th St and Broadway Entrance / Exit', 'Oak Station Entrance', 'Oak Station Elevator Entrance'].map((n) => doorName(n)), ['13th St and Broadway', '', '']);
+  const trip = (lime) => ({ legs: [{ kind: 'bike', lime, points: line(47.59, 47.6) }, { kind: 'transit', ends: { on: { stop: 'st:P' }, off: null } }] });
+  const own = trip(), lime = trip('bike');
+  addDoors(own, (id) => doors[id] ?? []); addDoors(lime, (id) => doors[id] ?? []);
+  assert.deepEqual([own.legs[1].ends.on.door.lift, lime.legs[1].ends.on.door.lift], [true, false]);
 });
 
 test('a turn that keeps the street’s name is still a turn', () => {

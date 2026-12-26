@@ -2,7 +2,7 @@ import { CITY } from './city.js';
 import { retime, brokenTransfer, parts, itinerary } from './trip.js';
 import { project, metresPerUnit, milesApart } from './geo.js';
 import { el, svg, distance, lineStyle, rideLine, isLane, shortLine, INK } from './dom.js';
-import { begin, advance, guide, motion, stray, behind, pose, piece, callout } from './follow.js';
+import { begin, advance, guide, motion, stray, behind, pose, piece, callout, dismount } from './follow.js';
 import { createMap } from './map.js';
 import { hillChart, tinyHill, heightRange } from './hill.js';
 import { playScene } from './scene.js';
@@ -406,7 +406,7 @@ const TURNS = {
   hardRight: 'Sharp right on', continue: 'Straight on', uturnLeft: 'U-turn onto', uturnRight: 'U-turn onto', circleClockwise: 'Round the circle to', circleCounterclockwise: 'Round the circle to',
   enterStation: 'Into the station at', exitStation: 'Out of the station at', elevator: 'Elevator at', followSigns: 'Follow signs to',
 };
-const cueText = (s) => { const turn = TURNS[s.turn] ?? 'Straight on'; return `${s.stay ? turn.replace(/ on$/, ' to stay on') : turn} ${s.street || 'the path'}`; };
+const cueText = (s) => { const turn = TURNS[s.turn] ?? 'Straight on'; return `${s.stay ? turn.replace(/ on$/, ' to stay on') : turn} ${/^elevator$/i.test(s.street) ? 'the elevator' : s.street || 'the path'}`; };
 
 // The turns of one ride, each a button that shows it on the map.
 const turns = (leg) => el('ol', { class: 'cues' }, ...leg.steps.map((s) => el('li', {},
@@ -447,9 +447,12 @@ const SIGNS = {
 };
 SIGNS.scooter = () => svg('svg', { viewBox: '0 0 30 20', role: 'img', 'aria-label': 'Ride a scooter' }, svg('path', { d: 'M17 2h4l3 11.5M21.5 5 24 14M8 16h10l5-6' }), svg('circle', { cx: 6, cy: 16, r: 2.6 }), svg('circle', { cx: 25, cy: 16, r: 2.6 }));
 const sign = (leg) => SIGNS[leg.lime === 'scooter' ? 'scooter' : leg.kind]();
+const STEPS = () => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M5 20v-8a4 4 0 0 1 4-4h9M14 3.5 18.5 8 14 12.5M12 16h8M12 20h8' }));
 const VEHICLE = (service) => (service === 'Water Taxi'
   ? svg('svg', { viewBox: '0 0 20 20', role: 'img', 'aria-label': 'Boat', class: 'vehicle' }, svg('path', { d: 'M2 12h16l-3 5H5zM6 12V7h7l2 5M9 7V3' }))
   : svg('svg', { viewBox: '0 0 20 20', role: 'img', 'aria-label': service === 'Bus' ? 'Bus' : 'Train', class: 'vehicle' }, svg('path', { d: service === 'Bus' ? 'M3 3h14v12H3zM3 10h14M5 15v3M15 15v3M6 12.6h1M13 12.6h1' : 'M5 2h10v13H5zM5 9h10M7 15l-3 4M13 15l3 4M8 12h.5M11.5 12h.5' })));
+const sketch = (d) => svg('svg', { viewBox: '0 0 20 20', 'aria-hidden': 'true', class: 'vehicle' }, svg('path', { d }));
+const LIFT = () => sketch('M3 2h14v16H3zM10 2v16M6.5 11V8.5M5 9.8l1.5-1.6L8 9.8M13.5 8v2.6M12 9.4l1.5 1.6L15 9.4'), LOCK = () => sketch('M4 9h12v9H4zM6.5 9V6a3.5 3.5 0 0 1 7 0v3M10 12.5v2'), KEY = () => sketch('M4 9h12v9H4zM6.5 9V6a3.5 3.5 0 0 1 6.6-1.6M10 12.5v2');
 const paint = (leg) => `background:${lineStyle(leg).color};color:${lineStyle(leg).text}`;
 const signs = (x) => el('span', { class: 'signs' }, ...parts(x).map(({ kind, leg }) => (kind === 'transit' ? el('b', { style: paint(leg) }, leg.service === 'Link' ? leg.line : lineName(leg)) : sign(leg))));
 const slope = (d) => svg('svg', { viewBox: '0 0 20 20', class: 'slope', 'aria-hidden': 'true' }, svg('path', { d }));
@@ -513,7 +516,7 @@ function details(o) {
     o.legs.some((l) => l.kind === 'bike') && rise(o),
     el('div', { id: 'hill' }),
     streetKey(o),
-    el('div', { class: 'acts' }, el('button', { type: 'button', id: 'see-steps', onclick: openSteps }, first ? 'Stops and turns' : 'Turn by turn'), startButton(o)),
+    el('div', { class: 'acts' }, el('button', { type: 'button', id: 'see-steps', onclick: openSteps, 'aria-label': first ? 'Steps: stops and turns' : 'Steps: turn by turn' }, STEPS(), 'Steps'), startButton(o)),
   ].filter(Boolean);
 }
 const alerts = () => [
@@ -544,8 +547,10 @@ addEventListener('resize', () => { if ($('hill') && !$('answer').hidden) drawHil
 
 // ---- Live navigation ----
 // From the tap on Start until the end: the next turn, the wait, the stops left, and where to get off.
-let going = null; // { state, spot, spotAt, move, last, watch, said, call, stray }
+let going = null; // { state, off, spot, spotAt, move, last, watch, said, call, stray }
 let awake = null, centred = true, sound = saved.read('sound', true);
+// The trip as the guide needs it: its parts, the rack at the end and the door it's for.
+const route = () => ({ ...shown(), end: { rack: racksFor(shown()).find((x) => x.metres <= 90), to: trip.to } });
 const startButton = (o) => navigator.geolocation && (leavingNow() || (o.leaveAt > Date.now() - 120000 && o.leaveAt - Date.now() < 3600000))
   && el('button', { type: 'button', class: 'start', onclick: start }, 'Start');
 $('closer').addEventListener('click', () => map.zoom(1.7));
@@ -560,8 +565,10 @@ function start() {
   going.watch = navigator.geolocation.watchPosition(({ coords }) => {
     if (!going) return;
     const first = !going.spot;
+    if (!first && coords.accuracy > 100) return; // underground a phone may guess from far-off cell towers
     going.spot = { lat: coords.latitude, lon: coords.longitude }; going.spotAt = Date.now(); going.blocked = false;
     going.move = motion(going.move, coords, going.spotAt); going.fresh = true;
+    going.off = dismount(going.off, going.move);
     if (first) going.state = begin(shown(), flatSpot());
     guideNow(); drawRider();
   }, (e) => { if (going) { going.blocked = e.code === 1; guideNow(); } }, { ...WHERE, maximumAge: 2000 });
@@ -577,11 +584,17 @@ function stopGoing() {
   navigator.geolocation.clearWatch(going.watch); clearInterval(going.timer);
   going = null; awake?.release().catch(() => {}); awake = null;
   globalThis.speechSynthesis?.cancel();
-  document.body.classList.remove('going');
+  document.body.classList.remove('going', 'asking');
   $('going').hidden = $('turn').hidden = $('recentre').hidden = true;
   map.setHere(null); map.showAll();
 }
 $('end').addEventListener('click', stopGoing);
+$('did').addEventListener('click', () => {
+  if (!going?.did) return;
+  if (typeof going.did === 'function') { going.did(); return; }
+  going.state = Object.fromEntries(Object.entries({ ...going.state, ...going.did }).filter(([k, v]) => v || k === 'aboard' || k === 'leg'));
+  guideNow(); drawRider();
+});
 function keepAwake() { navigator.wakeLock?.request('screen').then((lock) => { if (going) awake = lock; else lock.release(); }).catch(() => {}); }
 document.addEventListener('visibilitychange', () => { if (going && !document.hidden) { keepAwake(); guideNow(); } });
 function showSound() { $('sound').textContent = sound ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', String(sound)); }
@@ -594,59 +607,76 @@ function speak(stamp, text) { // each thing is said once
 }
 const spoken = (miles) => (miles < 0.19 ? `${Math.max(50, Math.round(miles * 105.6) * 50)} feet` : miles > 0.95 && miles < 1.05 ? '1 mile' : `${miles.toFixed(1)} miles`);
 
+const doorWords = (door) => `${door.lift ? 'the elevator' : ''}${door.lift && door.name ? ', ' : ''}${door.name}`;
+const inTo = (door, station) => (door.lift ? `the ${station} elevator${door.name ? `, ${door.name}` : ''}` : `${station}${door.name ? `, ${door.name}` : ''}`);
+const nearWhat = (i) => { const next = shown().legs.slice(i + 1).find((l) => l.kind === 'transit'); return next ? next.from : trip.to.name; };
 // What to show for each moment of the trip: a sign, one big thing, a line under it, and what to say aloud.
 function moment(now, view) {
   const { leg } = view, i = going.state.leg, stopName = leg && placeName(leg.to);
-  const after = shown().legs[i + 1];
+  const o = shown(), after = o.legs[i + 1];
   if (view.kind === 'done') return { big: 'You’re there', text: trip.to.name, stamp: 'done', say: 'You have arrived.' };
   if (going.blocked) return { big: 'No location', text: 'Allow location for this page to follow the trip.', bad: true };
   if (trip.trouble) return { big: 'Plan again', text: trip.trouble, bad: true, stamp: trip.trouble, say: trip.trouble };
-  if (view.kind === 'missed') return { big: 'Missed it?', text: `${lineName(leg)} left at ${short(leg.departAt)}. End, then plan again.`, bad: true, stamp: `missed ${i}`, say: `${lineName(leg)} has left.` };
-  if (view.kind === 'wait') return { sign: VEHICLE(leg.service), big: view.minutes ? `${view.minutes} min` : 'Now', text: `Wait for ${lineName(leg)}${leg.toward ? ` to ${leg.toward}` : ''}`, stamp: `wait ${i}`, say: `Wait for ${lineName(leg)}${leg.toward ? ` to ${leg.toward}` : ''}. It leaves at ${short(leg.departAt)}.` };
+  if (view.kind === 'missed') return { big: 'Missed it?', text: `${lineName(leg)} left at ${short(leg.departAt)}`, bad: true, did: ['Find the next one', () => reroute(true)], stamp: `missed ${i}`, say: `${lineName(leg)} has left.` };
+  const feet = distance(view.miles ?? 0), bikeToo = view.bike ? 'your bike ' : '';
+  if (view.kind === 'unlock') return { sign: KEY(), big: 'Unlock', text: `the Lime ${leg.lime}`, stamp: `unlock ${i}`, say: `Unlock the Lime ${leg.lime}.` };
+  if (view.kind === 'park') return { sign: LOCK(), big: 'Park', text: `the Lime ${leg.lime}, near ${nearWhat(i)}`, stamp: `park ${i}`, say: `Park the Lime near ${nearWhat(i)}.`, did: ['Parked', { parked: true }] };
+  if (view.kind === 'lock') return { sign: LOCK(), big: 'Lock up', text: view.miles > 0.01 ? `Bike racks ${feet} away` : 'at the bike racks', stamp: 'lock', say: 'Lock your bike at the racks.', did: ['Locked', { parked: true }] };
+  if (view.kind === 'foot') { const to = view.door ? inTo(view.goal, view.door.from) : i < o.legs.length ? placeName(leg.to) : trip.to.name; return { sign: SIGNS.walk(), big: feet, text: `Walk to ${to}`, stamp: `foot ${i}`, say: `Walk to ${to}.` }; }
+  if (view.kind === 'enter') return { sign: view.goal.lift ? LIFT() : SIGNS.walk(), big: feet, text: inTo(view.goal, leg.from), note: `${lineName(leg)} leaves ${view.minutes ? `in ${view.minutes} min` : 'now'}`, stamp: `enter ${i}`, say: `Walk ${bikeToo}to ${inTo(view.goal, leg.from)}. ${lineName(leg)} leaves in ${view.minutes} minute${view.minutes === 1 ? '' : 's'}.`, did: ['I’m inside', { inside: true }] };
+  if (view.kind === 'exit') return { sign: view.goal?.lift ? LIFT() : SIGNS.walk(), big: 'Get off', text: view.goal?.name ? `Leave by ${doorWords(view.goal)}` : `at ${view.from.to}`, stamp: `exit ${i}`, say: `Get off at ${view.from.to}.${view.goal?.name ? ` Leave by ${doorWords(view.goal)}.` : ''}`, did: ['I’m outside', { out: true }] };
+  if (view.kind === 'wait') return { did: ['On board', { aboard: true, lag: Math.max(0, now - leg.departAt), hold: false, clock: false }], sign: VEHICLE(leg.service), big: view.minutes ? `${view.minutes} min` : 'Now', text: `Wait for ${lineName(leg)}${leg.toward ? ` to ${leg.toward}` : ''}`, stamp: `wait ${i}`, say: `${leg.ends?.on?.door && i ? 'Go in here. ' : ''}Wait for ${lineName(leg)}${leg.toward ? ` to ${leg.toward}` : ''}. It leaves at ${short(leg.departAt)}.` };
   if (view.kind === 'aboard') {
     const last = view.stops === 1;
     if (after?.stay) return { sign: VEHICLE(leg.service), big: 'Stay on', text: `It becomes ${lineName(after)} at ${leg.to}`, stamp: `stay ${i}`, say: `Stay on. It becomes ${lineName(after)}.` };
-    return { sign: VEHICLE(leg.service), big: last ? 'Next stop' : `${view.stops} stops`, text: `Get off at ${leg.to}`, stamp: `aboard ${i} ${last}`, say: last ? `Get off at the next stop, ${leg.to}.` : `Stay on for ${view.stops} stops. Get off at ${leg.to}.` };
+    return { did: view.clock && !last && now < leg.departAt + 600000 ? ['Still waiting', { aboard: false, clock: false, hold: true }] : null, sign: VEHICLE(leg.service), big: last ? 'Next stop' : `${view.stops} stops`, text: `Get off at ${leg.to}`, stamp: `aboard ${i} ${last}`, say: last ? `Get off at the next stop, ${leg.to}.` : `Stay on for ${view.stops} stops. Get off at ${leg.to}.` };
   }
   if (going.finding) return { big: 'New route', text: trip.to.name };
   if (going.around || (going.stray?.kind === 'back' && going.stray.sure)) return { sign: tulip('uturnLeft', '#fff'), big: 'Turn around', text: `to ${trip.to.name}`, stamp: `back ${i} ${going.around ? going.rerouted : going.stray.since}`, say: 'Turn around when it’s safe.' };
   if (view.kind === 'lost') return { big: distance(view.miles), text: 'Off the route', bad: true, stamp: `lost ${i}`, say: 'You are off the route.' };
   if (view.kind === 'turn') {
-    const cue = cueText(view.step) + (view.toward ? ` toward ${view.toward}` : ''), after = view.then && TURNS[view.then.step.turn]?.replace(/ (on|onto|to|at)$/, '').toLowerCase();
+    const lift = /^elevator$/i.test(view.toward), cue = lift ? `${TURNS[view.step.turn]?.replace(/ (on|onto|to|at)$/, '') ?? 'On'} to the elevator` : cueText(view.step) + (view.toward ? ` toward ${view.toward}` : ''), after = !lift && view.then && TURNS[view.then.step.turn]?.replace(/ (on|onto|to|at)$/, '').toLowerCase();
     going.call = callout(going.call, { key: `turn ${i} ${view.index}`, metres: view.metres, speed: going.move?.speed, walking: leg.kind === 'walk' });
     const { key, stage, say } = going.call;
-    return { sign: tulip(view.step.turn, '#fff'), big: distance(view.miles), text: cue, then: view.then && tulip(view.then.step.turn, '#fff'), stamp: `${key} ${stage}`, say: say && (stage === 3 ? cue : `In ${spoken(view.miles)}, ${cue}`) + (after ? `, then ${after}` : '') };
+    return { sign: tulip(view.step.turn, '#fff'), big: distance(view.miles), text: cue, then: after && tulip(view.then.step.turn, '#fff'), stamp: `${key} ${stage}`, say: say && (stage === 3 ? cue : `In ${spoken(view.miles)}, ${cue}`) + (after ? `, then ${after}` : '') };
   }
-  const goal = after?.lime ? `the Lime ${after.lime}` : after?.kind === 'transit' ? after.from : stopName;
+  const goal = after?.lime ? `the Lime ${after.lime}` : after?.kind === 'transit' ? (view.door ? inTo(view.door, after.from) : after.from) : stopName;
   return { big: distance(view.miles), text: leg.lime && after ? `Park the Lime near ${after.kind === 'transit' ? after.from : 'here'}` : `to ${goal && !/^(Default vehicle type|Origin)$/.test(goal) ? goal : trip.to.name}`, stamp: `move ${i}`, say: '' };
 }
 function guideNow() {
   if (!going || !shown()) return;
-  const now = Date.now(), o = shown(), spot = flatSpot();
-  going.state = advance(o, going.state, spot, now, going.spotAt);
-  const view = guide(o, going.state, spot, now, going.spotAt, going.last?.leg === going.state.leg ? { at: going.last.at, course: going.move?.course ?? null } : null);
-  const riding = view.p && view.leg?.kind !== 'transit';
+  const now = Date.now(), o = route(), spot = flatSpot(), was = going.state.leg;
+  going.state = advance(o, going.state, spot, now, going.spotAt, { speed: going.move?.speed, walking: Boolean(going.off?.parked) });
+  if (going.state.leg !== was) going.off = null;
+  const view = guide(o, going.state, spot, now, going.spotAt, { at: going.last?.leg === going.state.leg ? going.last.at : 0, course: going.move?.course ?? null });
+  const riding = ['turn', 'move', 'lost'].includes(view.kind) && Boolean(view.p);
   if (riding && view.p.off < 40) going.last = { leg: going.state.leg, at: view.p.at };
   if (going.fresh) { going.stray = riding ? stray(going.stray, view.p, view.leg, going.move) : null; going.fresh = false; going.around &&= riding && behind(view.p, view.leg, going.move); }
+  const turned = view.kind !== going.view?.kind;
   going.view = view;
   const m = !spot && !going.blocked && view.kind !== 'done' ? { big: 'Finding you…', text: trip.to.name } : moment(now, view);
   $('turn').hidden = false;
   $('turn').classList.toggle('bad', Boolean(m.bad));
-  $('turn').replaceChildren(...[m.sign, el('div', {}, el('b', {}, m.big), el('span', {}, m.text), view.late && !m.bad && el('em', {}, `You may miss the ${short(view.late.departAt)} ${lineName(view.late)}`)), m.then && el('div', { class: 'then' }, 'then', m.then)].filter(Boolean));
+  $('turn').replaceChildren(...[m.sign, el('div', {}, el('b', {}, m.big), el('span', {}, m.text), !m.bad && (view.late ? el('em', {}, `You may miss the ${short(view.late.departAt)} ${lineName(view.late)}`) : m.note && el('em', {}, m.note))), m.then && el('div', { class: 'then' }, 'then', m.then)].filter(Boolean));
   $('eta').replaceChildren(el('b', {}, short(view.arriveAt)), `${duration((view.arriveAt - now) / 60000)} left`);
   if (view.kind === 'done') { $('eta').replaceChildren(el('b', {}, short(now))); $('end').textContent = 'Done'; } else $('end').textContent = 'End';
+  // One button for what a phone can't tell by itself. It stays in place, so a tap is never lost.
+  going.did = m.did?.[1]; $('did').hidden = !m.did; $('did').textContent = m.did?.[0] ?? '';
+  document.body.classList.toggle('asking', Boolean(m.did));
   if (m.stamp && m.say) speak(m.stamp, m.say); else if (m.stamp) going.said = m.stamp;
+  if (turned) drawRider(); // a new part of the trip can begin with no new location, as underground
   // Off the route: find a new way from here. A rider already on a Lime is left to steer back, since a new plan would start with a walk to another one.
   if (going.stray?.kind === 'off' && going.stray.sure && now - going.rerouted > 12000 && !view.leg.lime) reroute();
 }
 // The rider on the map, with the corner ahead of them. On a bus or train it's a dot, with north up.
 function drawRider() {
-  if (!going?.move || !going.view?.leg) return;
-  const { leg, p, kind, metres, corner, then } = going.view, turning = kind === 'turn' && metres < 400 && !going.finding;
-  const here = leg.kind === 'transit' ? { ...going.spot, heading: null } : pose(leg, p, going.move);
-  map.ride({ ...here, follow: centred, near: turning && metres < 110, corner: turning ? piece(leg, corner - 20, corner + 20) : null });
+  if (!going?.move || !going.view) return;
+  const { leg, p, kind, metres, corner, goal } = going.view, turning = kind === 'turn' && metres < 400 && !going.finding;
+  const inTunnel = kind === 'exit' && goal && Date.now() - going.spotAt > 20000;
+  const here = inTunnel ? { ...goal, heading: null } : goal && kind !== 'move' ? { ...going.spot, heading: going.move.course } : !leg || leg.kind === 'transit' ? { ...going.spot, heading: null } : pose(leg, p, going.move);
+  map.ride({ ...here, follow: centred, near: Boolean(goal) || kind === 'park' || (turning && metres < 110), goal, corner: turning ? piece(leg, corner - 20, corner + 20) : null });
 }
-async function reroute() {
+async function reroute(asked = false) {
   const mine = going;
   going.rerouted = Date.now(); going.finding = true;
   const had = shown(), lines = (o) => o.legs.filter((l) => l.kind === 'transit').map((l) => l.line).join('|');
@@ -654,12 +684,12 @@ async function reroute() {
   const { to, bike, transit, maxTransfers } = trip;
   try {
     const result = await post('/api/plan', { from: at(from), to: at(to), when: { mode: 'now' }, bike, transit, maxTransfers });
-    if (going !== mine || result.problem || !going.stray) return; // back on the route by themselves
+    if (going !== mine || result.problem || (!asked && !going.stray)) return; // back on the route by themselves
     const ways = waysOf(result), alike = ways.filter((o) => lines(o) === lines(had)), same = ways.indexOf(alike.find((o) => o.gentle === had.gentle && o.trail === had.trail) ?? alike[0]);
     trip = { ...trip, from, when: { mode: 'now' }, result, ways, updatedAt: result.plannedAt };
     pickers.from.set(from); form.elements.when.value = 'now'; showWhen(); nameFilters();
     show(Math.max(0, same));
-    going.state = begin(shown(), flatSpot()); going.stray = going.call = going.last = null; going.said = ''; going.fresh = false; going.hello = 'New route. ';
+    going.state = begin(shown(), flatSpot()); going.stray = going.call = going.last = going.off = null; going.said = ''; going.fresh = false; going.hello = 'New route. ';
     const { leg } = going.state, first = shown().legs[leg];
     going.around = first.kind !== 'transit' && first.points.length > 1 && behind({ at: 0 }, first, going.move); // the way there starts behind them
   } catch { /* keep the old route and try again later */ } finally { mine.finding = false; }

@@ -8,6 +8,7 @@
     "places": "node build-places.mjs",
     "map": "node build-map.mjs",
     "parking": "node build-parking.mjs",
+    "stations": "node build-stations.mjs",
     "start": "node --watch server.mjs",
     "phone": "HOST=0.0.0.0 node --watch server.mjs",
     "test": "node --test"

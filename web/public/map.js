@@ -34,6 +34,7 @@ function prepare(data) {
   return { water: area(data.water), park: area(data.park), roads, names };
 }
 
+const ACCENT = '#d6411a'; // the app's orange
 export function createMap(box) {
   const canvas = document.createElement('canvas');
   canvas.setAttribute('role', 'img');
@@ -42,7 +43,7 @@ export function createMap(box) {
   const g = canvas.getContext('2d');
   let [cx, cy] = project(CITY.centre.lat, CITY.centre.lon), scale = 0.0075;
   let turn = 0, cos = 1, sin = 0, eye = 0.5; // how far the map is turned, and how far down the screen its middle sits
-  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, going = false, bend = null, limes = null, pickups = [], racks = [], moved = () => {};
+  let W = 0, H = 0, far = null, drawing = false, trip = null, here = null, going = false, bend = null, goal = null, limes = null, pickups = [], racks = [], moved = () => {};
   const tiles = new Map();
   const redraw = () => { if (!drawing) { drawing = true; requestAnimationFrame(() => { drawing = false; draw(); }); } };
 
@@ -221,6 +222,12 @@ export function createMap(box) {
     g.strokeStyle = g.fillStyle = '#fff'; shaft(); g.lineWidth = 6; g.stroke(); head(10, 14); g.fill();
   }
   // The rider: an arrow pointing the way they're going, or a dot when that isn't known.
+  function drawGoal() { // a dotted line to it, straight, and a pin
+    const [x, y] = at(...goal), [hx, hy] = at(here.x, here.y);
+    if (Math.hypot(x - hx, y - hy) > 34) { g.beginPath(); g.moveTo(hx, hy); g.lineTo(x, y); g.lineCap = 'round'; g.setLineDash([0.1, 11]); g.strokeStyle = '#fff'; g.lineWidth = 9; g.stroke(); g.strokeStyle = ACCENT; g.lineWidth = 6; g.stroke(); g.setLineDash([]); }
+    g.beginPath(); g.arc(x, y, 13, 0, 7); g.fillStyle = ACCENT; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke();
+    g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = '#fff'; g.fill();
+  }
   function drawHere() {
     g.save(); g.translate(...at(here.x, here.y)); g.beginPath();
     if (here.heading === null) g.arc(0, 0, 7.5, 0, 7);
@@ -247,6 +254,7 @@ export function createMap(box) {
     if (limes) drawLimes();
     drawRacks();
     if (trip) drawTrip(); else drawChoices();
+    if (goal && here) drawGoal();
     if (bend) drawBend();
     marks(going ? null : ends[0], ends[1]);
     if (here) drawHere();
@@ -348,11 +356,12 @@ export function createMap(box) {
       redraw();
     },
     // One place on the map, with north up.
-    setHere(position) { flatten(); bend = null; here = position && { x: flat(position)[0], y: flat(position)[1], heading: null }; redraw(); },
+    setHere(position) { flatten(); bend = goal = null; here = position && { x: flat(position)[0], y: flat(position)[1], heading: null }; redraw(); },
+    // goal is a place to walk to, like a station door.
     // A rider on the move. heading is in radians clockwise from north, turn the corner ahead as [lat, lon] pairs, near when it's close.
-    ride({ lat, lon, heading = null, near = false, corner = null, follow }) {
+    ride({ lat, lon, heading = null, near = false, corner = null, goal: place = null, follow }) {
       const [x, y] = project(lat, lon), first = !going || !here;
-      going = true; bend = corner?.length > 1 ? corner.map((p) => project(...p)) : null;
+      going = true; goal = place && project(place.lat, place.lon); bend = corner?.length > 1 ? corner.map((p) => project(...p)) : null;
       if (follow) framed = null;
       const now = here ?? { x, y, heading };
       glide = { from: { ...now, cx, cy, turn, scale, eye, far: first || Math.hypot(now.x - x, now.y - y) > 500 }, to: { x, y, heading, scale: Math.min(MAX, (near ? 0.75 : 0.45) * own) }, began: performance.now(), drawn: 0, follow };

@@ -31,13 +31,16 @@ button, select, summary { cursor: pointer; }
 #turn > div:first-of-type { flex: 1; }
 #turn .then { flex: none; display: grid; justify-items: center; gap: 2px; font-size: 15px; font-weight: 600; }
 #turn .then svg { width: 34px; height: 34px; }
-#turn .vehicle { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
-#going { position: absolute; inset: auto 0 0 0; display: flex; align-items: center; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--paper); box-shadow: 0 -1px 6px rgb(0 0 0 / .18); }
+#turn .vehicle, #turn .walk { fill: none; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+#going { position: absolute; inset: auto 0 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--paper); box-shadow: 0 -1px 6px rgb(0 0 0 / .18); }
 #eta { flex: 1; font-size: 15px; color: var(--quiet); }
 #eta b { display: block; font: 700 32px/1 var(--number); padding-top: 4px; color: var(--ink); }
 #going button { height: 50px; padding: 0 16px; background: var(--box); border: 0; border-radius: var(--round); font-weight: 600; }
+#going #did { flex: 1 0 100%; height: 58px; background: var(--ink); color: #fff; font-size: 20px; }
+#going #did[hidden] { display: none; }
 #going #end { background: var(--accent); color: #fff; padding: 0 22px; }
 .going .tools { bottom: calc(88px + env(safe-area-inset-bottom)); }
+.asking .tools { bottom: calc(158px + env(safe-area-inset-bottom)); }
 
 /* The home page */
 /* The search sits at the bottom, in reach of a thumb, and the drawing takes the room above it. While you type it moves to the top, clear of the keyboard. */
@@ -180,12 +183,13 @@ summary::after { content: ""; flex: none; width: 8px; height: 8px; border: solid
 #bar small { font-size: 13px; }
 #bar svg { flex: none; width: 26px; height: 18px; fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 #bar svg.walk { width: 14px; }
-.acts { display: flex; flex-direction: column-reverse; margin: 16px 0 4px; }
+.acts { display: flex; gap: 8px; margin: 16px 0 4px; }
+.acts .start { flex: 1; }
 .start { min-height: 58px; padding: 0 20px; background: var(--accent); color: #fff; border: 0; border-radius: var(--round); font-size: 21px; font-weight: 600; }
 #answer > .start { position: sticky; bottom: 12px; display: block; width: calc(100% - 40px); margin: 8px 20px 0; }
-#see-steps { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; background: none; color: var(--quiet); border: 0; border-radius: var(--round); font-size: 15px; font-weight: 600; }
-#see-steps:only-child { margin-bottom: 10px; background: var(--box); color: var(--ink); }
-#see-steps::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
+#see-steps { display: grid; place-content: center; justify-items: center; gap: 2px; width: 72px; min-height: 58px; padding: 0; background: var(--box); color: var(--ink); border: 0; border-radius: var(--round); font-size: 14px; font-weight: 600; line-height: 1; }
+#see-steps svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#see-steps:only-child { flex: 1; grid-auto-flow: column; align-items: center; gap: 10px; font-size: 17px; }
 /* Step by step: times on the left, one line down the middle, places and rides on the right. */
 #steps { list-style: none; padding: 6px 20px 8px; }
 #steps > li { display: grid; grid-template-columns: 46px 18px minmax(0, 1fr); gap: 0 10px; font-size: 15px; }

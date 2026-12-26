@@ -5,6 +5,7 @@ import { gentler, straighter, easierRides } from './gentle.mjs';
 import { alongTrail } from './trail.mjs';
 import { bestStops } from './stops.mjs';
 import { brokenStations } from './elevators.mjs';
+import { addDoors } from './stations.mjs';
 import { usefulLimes, minutesOf, LONGEST_WALK } from './walks.mjs';
 
 const AREA = CITY.box;
@@ -27,7 +28,7 @@ const WHY_NONE = {
 // when: { mode: 'now' | 'depart' | 'arrive', at: epochMs }
 // bike: 'bike' | 'ebike' | 'lime'. transit: any of 'train', 'bus', 'boat'; empty means riding only. transfers: the most allowed, or Infinity.
 const AT_DOOR = 90, WALK_M = 80; // metres from the door to a rack that counts as there, and metres walked in a minute
-export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'], transfers = Infinity }, { otp, feedTimes, streets, racks, elevators }, now = Date.now()) {
+export async function plan({ from, to, when, bike = 'bike', transit = ['train', 'bus', 'boat'], transfers = Infinity }, { otp, feedTimes, streets, racks, elevators, stations }, now = Date.now()) {
   if (!inArea(from) || !inArea(to)) return { problem: `This planner covers ${CITY.name} and nearby cities only. One end of this trip is outside that area.` };
   if (apartM(from, to) < 100) return { problem: 'You’re already there. The start and end are less than 100 yards apart.' };
 
@@ -153,6 +154,7 @@ export async function plan({ from, to, when, bike = 'bike', transit = ['train', 
   }
   const kept = [best, ...others, whole, gentle, trail].filter(Boolean);
   if (bike !== 'lime') for (const o of kept) o.elevators = brokenStations(o, broken, now); // a Lime is left outside
+  if (stations) for (const o of new Set(kept)) addDoors(o, stations);
   const lime = bike !== 'lime' ? null : !kept.some((o) => o.legs.some((l) => l.lime)) ? (whole && !ridden.limeless ? 'Walking is about as quick as a Lime here.' : NO_LIME) : when.mode === 'now' ? null : 'Limes move around. This uses where they are now.';
   return {
     best, others, ride: whole, gentle, trail, bestIsRide: best === whole, plannedAt: now, racks: spots,
