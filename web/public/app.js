@@ -460,9 +460,9 @@ function drawBar(o) {
   const box = $('bar'), list = parts(o);
   if (!box) return;
   box.replaceChildren(...list.map(({ kind, minutes, leg }) => el('span', { class: kind, style: `flex-grow:${minutes.toFixed(2)}` },
-    el('b', { style: kind === 'transit' && paint(leg) }, kind === 'transit' ? el('span', {}, lineName(leg)) : sign(leg)), el('small', {}, `${Math.max(1, Math.round(minutes))} min`))));
+    el('b', { style: kind === 'transit' && paint(leg) }, kind === 'transit' ? el('span', {}, lineName(leg)) : sign(leg)), list.length > 1 && el('small', {}, `${Math.max(1, Math.round(minutes))} min`))));
   let taken = -Infinity;
-  [...box.children].forEach((part, i) => {
+  if (list.length > 1) [...box.children].forEach((part, i) => {
     const block = part.firstChild, inside = block.firstChild, room = block.clientWidth - 6, label = part.lastChild;
     if (inside.getBoundingClientRect().width > room && list[i].kind === 'transit') inside.textContent = shortLine(list[i].leg);
     if (inside.getBoundingClientRect().width > room) inside.remove();
@@ -472,7 +472,7 @@ function drawBar(o) {
 }
 // One row for each way. Tap it and the details open inside it.
 function way(x, i) {
-  const open = trip.open === i, name = isRide(x) ? `Ride all the way${x.gentle ? ', less steep' : ''}` : `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
+  const open = trip.open === i, name = isRide(x) ? `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} all the way${x.gentle ? ', less steep' : ''}` : `${x.legs.some((l) => l.kind === 'bike') ? 'Ride' : 'Walk'} and ${x.legs.filter((l) => l.kind === 'transit').map(lineName).join(' and ')}`;
   return el('li', { class: open && 'open' },
     el('button', { type: 'button', id: `way-${i}`, 'aria-expanded': String(open), 'aria-controls': open && 'details', onclick: () => toggle(i) },
       el('span', { class: 'visually-hidden' }, `${name}, `), el('span', { class: 'when' }, el('strong', {}, duration(x.minutes)), ' ', el('span', { id: `clock-${i}`, class: 'clock' }, rowClock(x, Date.now()))), tinyHill(x, heightRange(trip.ways)),
@@ -509,8 +509,8 @@ function details(o) {
   return [
     ...alerts(),
     first && el('div', { class: 'lead' }, el('p', { id: 'leave' }), el('span', { id: 'live', hidden: true }, 'Live')),
-    parts(o).length > 1 && el('div', { id: 'bar' }),
-    rise(o),
+    el('div', { id: 'bar' }),
+    o.legs.some((l) => l.kind === 'bike') && rise(o),
     el('div', { id: 'hill' }),
     streetKey(o),
     el('div', { class: 'acts' }, el('button', { type: 'button', id: 'see-steps', onclick: openSteps }, first ? 'Stops and turns' : 'Turn by turn'), startButton(o)),
@@ -533,7 +533,7 @@ function draw() {
     el('ul', { class: 'ways' }, ...trip.ways.map(way)),
     el('button', { type: 'button', class: 'again', onclick: planAgain }, 'Plan again'),
   ].filter(Boolean)));
-  if (trip.steps && isRide(o) && !unfolded.length) $('answer').querySelector('.bike details').open = true; // nothing else to see on a ride
+  if (trip.steps && isRide(o) && !unfolded.length) for (const d of $('answer').querySelectorAll('.bike details, .walk details')) d.open = true; // nothing else to see
   for (const id of unfolded) if ($(id)) $(id).open = true;
   if (focus) $(focus)?.focus({ preventScroll: true });
   if (o && !trip.steps) drawHill();

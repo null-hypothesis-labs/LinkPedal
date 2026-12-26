@@ -675,6 +675,27 @@ test('a far station is looked for only when nothing closer works and the ride al
   assert.equal(await reach(null), CITY.longestReach);
 });
 
+test('a close, flat trip is answered without looking for a bus, a longer or hilly one isn’t', async () => {
+  const searches = async (minutes, climbFt = 0) => {
+    let n = 0;
+    const r = await plan(ends, findable({ ride: () => ({ ...allTheWay(minutes), climbFt }), trips: () => { n += 1; return []; } }), T);
+    assert.equal(r.best.minutes, minutes);
+    return n;
+  };
+  assert.equal(await searches(6), 0);
+  assert.equal(await searches(6, 150), 1, 'a bus could save the climb');
+  assert.equal(await searches(12), 1, 'only the next hour');
+  assert.equal(await searches(30), 2, 'then the next five');
+});
+
+test('with no Lime around, a close trip is a walk instead of no answer', async () => {
+  const near = { ...ends, to: { lat: 47.608, lon: -122.3 }, bike: 'lime' }, walk = [{ kind: 'walk', minutes: 9, miles: 0.4, climbFt: 0 }];
+  const found = findable({}), otp = { ...found.otp, walk: async () => walk, sumUp: (legs) => ({ ...allTheWay(9), legs, rideMin: 0 }) };
+  const r = await plan(near, { ...found, otp }, T);
+  assert.equal(r.best.legs[0].kind, 'walk');
+  assert.match(r.note, /No Lime/);
+});
+
 test('every city has what the app needs, and its middle is on its map', () => {
   const ports = Object.values(CITIES).flatMap((c) => Object.values(c.ports));
   assert.equal(new Set(ports).size, ports.length, 'two cities can run side by side');
